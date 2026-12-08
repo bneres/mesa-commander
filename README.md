@@ -2,20 +2,49 @@
 
 Mesa visual de Magic: The Gathering para Commander 1x1, num único arquivo HTML.
 
-Cada jogador cola a lista do deck (pré-construído ou próprio). As cartas vêm do Scryfall com imagem, e a mesa mostra campo, terrenos, mão, cemitério, exílio, vida e dano de comandante.
+Cada jogador cola a lista do deck (pré-construído ou próprio). As cartas vêm do Scryfall com imagem, e a mesa mostra campo, terrenos, mão, cemitério, exílio, vida e dano de comandante. Um dos lados pode ser jogado por uma IA (Claude), com a sua própria chave da API da Anthropic.
 
 ## Como abrir
 
-1. Baixe o arquivo `mesa-commander.html` (botão **Download raw file** na página do arquivo no GitHub).
-2. Abra o arquivo no navegador (Chrome, Edge ou Firefox).
+- Pelo site: https://bneres.github.io/mesa-commander/
+- Ou baixe o arquivo `mesa-commander.html` (botão **Download raw file** na página do arquivo no GitHub) e abra no navegador (Chrome, Edge ou Firefox).
 
 Precisa de internet para buscar as cartas e imagens no Scryfall.
 
+## Jogar contra a IA
+
+1. Crie uma chave da API em https://platform.claude.com/settings/keys. A conta da API é separada da assinatura do claude.ai e precisa de créditos.
+2. Na mesa, toque em **IA** (no topo), cole a chave, escolha o modelo e toque em **Salvar**.
+3. Na preparação, no jogador que a IA vai controlar, escolha **Claude (IA)** em **Quem controla** e cole o deck dela.
+4. Toque em **Começar partida**. A IA decide se mantém a mão e, quando a vez for dela, joga o turno inteiro sozinha.
+
+Durante a partida, o painel da IA fica entre as duas mesas:
+
+- Ela explica cada jogada em uma frase, e as ações aparecem na mesa na hora (todas podem ser desfeitas com **Desfazer**).
+- Quando precisa de você (bloqueios, escolhas suas), ela pergunta no painel e espera a sua resposta.
+- Na sua vez, fale com ela pelo painel: "Ataco com Dina e o Zumbi, você bloqueia?", "Conjurei uma remoção no seu comandante". Ela responde com bloqueios ou mágicas de resposta.
+- **Parar a IA** interrompe a qualquer momento.
+
+### Custo
+
+O uso é cobrado na sua conta da API da Anthropic, por tokens. Cada vez da IA faz várias chamadas, cada uma com a mesa inteira. O painel mostra quantos tokens já foram gastos na sessão. Para gastar menos, escolha o Sonnet ou o Haiku e o modo **Rápido** em **Capricho da jogada**.
+
+### Onde fica a chave
+
+A chave fica só no navegador onde você colou (localStorage, numa entrada separada da partida). Ela não entra no código da partida, no histórico nem neste repositório, e a mesa a esconde de qualquer mensagem de erro. A mesa chama a API da Anthropic direto do navegador; quem usar o mesmo navegador pode usar a chave. Num computador de outra pessoa, toque em **Esquecer chave** ao terminar.
+
+### Limites
+
+- A mesa não aplica regras nem controla mana: a IA paga custos virando terrenos e segue as regras de Commander por conta própria. Se ela errar, avise pelo painel ou use **Desfazer**.
+- Só um lado pode ser a IA. Partida IA contra IA não roda sozinha.
+- A IA não toma o controle de permanentes do oponente (efeitos de roubar criatura precisam ser feitos à mão).
+- A mão da IA aparece só com o verso, mas os botões da mesa continuam funcionando no lado dela: não olhe o grimório dela.
+
 ## Salvar a partida
 
-A partida fica salva no próprio navegador (localStorage). Para continuar em outro aparelho, use o código da partida: copie num aparelho e cole no outro.
+A partida fica salva no próprio navegador (localStorage). Para continuar em outro aparelho, use o código da partida: copie num aparelho e cole no outro. A chave da IA não vai junto; cole a chave no outro aparelho também.
 
 ## Arquivos
 
 - `mesa-commander.html`: a mesa completa.
-- `index.html`: só redireciona para a mesa, para abrir pela raiz do site se o GitHub Pages for ativado.
+- `index.html`: redireciona para a mesa, para abrir pela raiz do site no GitHub Pages.

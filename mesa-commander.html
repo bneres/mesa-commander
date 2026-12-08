@@ -125,6 +125,25 @@ header .turno b{color:var(--ouro);font-weight:600}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .form label{display:grid;gap:4px;font-size:13px;color:var(--ink2)}
 
+/* Painel da IA */
+.painel-ia{background:var(--painel);border:1px solid var(--linha);border-radius:14px;padding:12px;display:grid;gap:10px}
+.painel-ia .cab{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.painel-ia .cab b{font:600 20px/1.1 "Barlow Condensed"}
+.painel-ia .cab .sutil{margin-right:auto}
+.feed{display:grid;gap:6px;max-height:260px;overflow:auto;font-size:14px;align-content:start}
+.fala{padding:6px 10px;border-radius:8px;background:var(--mesa);white-space:pre-wrap}
+.fala.acao{background:none;color:var(--ink2);font-size:13px;padding:0 10px}
+.fala.erro{background:none;color:var(--perigo);padding:0 10px}
+.fala.pergunta,.pergunta{border-left:3px solid var(--ouro);background:var(--mesa2)}
+.fala.humano{background:var(--mesa2);justify-self:end;max-width:85%}
+.pergunta{border-radius:8px;padding:8px 10px}
+.pensando{color:var(--ouro);font-weight:600}
+.mao-ia{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mao-ia .carta{--cw:46px}
+.aviso-custo{background:#2a2410;border:1px solid #5a4a1c;border-radius:10px;padding:10px 12px;font-size:14px}
+.aviso-custo a,.modal a{color:var(--ouro)}
+.mau{color:var(--perigo)}
+
 @media(max-width:1000px){
   :root{--cw:70px}
   .jog{grid-template-columns:minmax(0,1fr) 92px}
@@ -147,6 +166,7 @@ header .turno b{color:var(--ouro);font-weight:600}
   <span class="turno" id="turno">Preparando a partida</span>
   <button data-a="desfazer" id="btDesfazer" class="min">Desfazer</button>
   <button data-a="historico" class="min">Histórico</button>
+  <button data-a="configIA" class="min">IA</button>
   <button data-a="arquivo" class="min">Salvar / carregar</button>
   <button data-a="novaPartida" class="min">Nova partida</button>
 </header>
@@ -161,9 +181,10 @@ header .turno b{color:var(--ouro);font-weight:600}
    1. Utilitários            5. Ações de jogo
    2. Estado e salvamento    6. Renderização da preparação e da mesa
    3. Scryfall               7. Modais
-   4. Leitura da decklist    8. Eventos
-   Fase futura: cada jogador terá campo "controle" ('humano' | 'ia') e, para
-   a IA, a própria chave da API da Anthropic guardada só no navegador dele.
+   4. Leitura da decklist    8. Oponente por IA (API da Anthropic)
+                             9. Eventos
+   Cada jogador tem o campo "controle" ('humano' | 'ia'). A IA usa a chave da
+   API da Anthropic de quem joga, guardada só no navegador dessa pessoa.
    ========================================================================== */
 
 /* ---------- 1. Utilitários ---------- */
@@ -190,7 +211,7 @@ const CHAVE_CACHE = 'mesaCommander.cartas.v1';
 
 function novoJogador(nome, maoOculta) {
   return {
-    id: novoUid(), nome, maoOculta, controle: 'humano', // 'ia' em fase futura
+    id: novoUid(), nome, maoOculta, controle: 'humano', // 'humano' ou 'ia'
     lista: '', itens: [], comandantes: [], naoEncontradas: [],
     vida: 40, veneno: 0, danoCmd: {}, maoQtd: 0,
     zonas: { grimorio: [], mao: [], campo: [], cemiterio: [], exilio: [], comando: [] }
@@ -401,11 +422,13 @@ function derrotado(jog) {
 
 /* ---------- 6. Renderização ---------- */
 function render() {
-  $('#btDesfazer').disabled = !pilhaDesfazer.length;
+  $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
   if (estado.fase === 'preparacao') { $('#turno').textContent = 'Preparando a partida'; renderPrep(); }
   else {
-    $('#turno').innerHTML = `Turno <b>${estado.turno}</b> · vez de <b>${esc(J(estado.vez).nome)}</b>`;
+    $('#turno').innerHTML = `Turno <b>${estado.turno}</b> · vez de <b>${esc(J(estado.vez).nome)}</b>` +
+      (ia.rodando ? ` · ${esc(J(ia.ji)?.nome || 'IA')} ${ia.pergunta ? 'espera sua resposta' : 'está pensando…'}` : '');
     renderMesa();
+    const f = $('.painel-ia .feed'); if (f) f.scrollTop = f.scrollHeight;
   }
 }
 
@@ -432,7 +455,12 @@ function renderPrep() {
     return `<section class="cx">
       <h2>Jogador ${ji + 1}</h2>
       <label>Nome <input data-campo="nome" data-j="${ji}" value="${esc(jog.nome)}" style="flex:1"></label>
-      <label><input type="checkbox" data-campo="maoOculta" data-j="${ji}" ${jog.maoOculta ? 'checked' : ''}> Mão oculta (oponente que joga pela conversa)</label>
+      <label>Quem controla <select data-campo="controle" data-j="${ji}" style="flex:1">
+        <option value="humano" ${jog.controle !== 'ia' ? 'selected' : ''}>Uma pessoa</option>
+        <option value="ia" ${jog.controle === 'ia' ? 'selected' : ''}>Claude (IA, com a sua chave da API)</option></select></label>
+      ${jog.controle === 'ia'
+        ? `<span class="sutil">A IA joga sozinha com este deck e esconde a mão dela. ${cfgIA.chave ? 'Chave da API configurada.' : 'Configure a chave no botão IA, no topo.'}</span>`
+        : `<label><input type="checkbox" data-campo="maoOculta" data-j="${ji}" ${jog.maoOculta ? 'checked' : ''}> Mão oculta (oponente que joga pela conversa)</label>`}
       <textarea data-campo="lista" data-j="${ji}" placeholder="Commander&#10;1 Dina, Soul Steeper&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;10 Swamp&#10;…">${esc(jog.lista)}</textarea>
       <div class="acoes"><button class="pri" data-a="carregar" data-j="${ji}">Carregar deck</button></div>
       <div class="chk" id="chk${ji}">${resumoDeck(jog)}</div>
@@ -520,13 +548,17 @@ function htmlJogador(ji) {
     </div>
     <div class="pilhas">${htmlPilha(ji, 'grimorio', 'Grimório')}${htmlPilha(ji, 'cemiterio', 'Cemitério')}${htmlPilha(ji, 'exilio', 'Exílio')}</div>
   </section>
-  ${!jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
+  ${jog.controle === 'ia'
+    ? `<div class="mao mao-ia"><span class="sutil">Mão de ${esc(jog.nome)} (oculta)</span>${jog.zonas.mao.map(() => '<div class="carta"><div class="verso"></div></div>').join('') || '<span class="vazio">vazia</span>'}</div>`
+    : !jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
 }
 
 function renderMesa() {
   // Oponentes em cima, o jogador 1 (você) embaixo, como numa mesa real
   const ordem = estado.jogadores.map((_, i) => i).slice(1).concat(0);
-  $('#app').innerHTML = `<div class="mesa-jogo">${ordem.map(htmlJogador).join('')}
+  const blocos = ordem.map(htmlJogador);
+  blocos.splice(blocos.length - 1, 0, htmlPainelIA());
+  $('#app').innerHTML = `<div class="mesa-jogo">${blocos.join('')}
     <div class="acoes" style="justify-content:center"><button class="pri" data-a="passar" style="flex:0 1 260px">Passar a vez</button></div></div>`;
 }
 
@@ -626,7 +658,407 @@ function modalConfirmar(texto, acao) {
   abrirModal(`<h3><span>${esc(texto)}</span></h3><div class="acoes"><button data-a="fechar">Cancelar</button><button class="pri" data-a="${acao}">Confirmar</button></div>`);
 }
 
-/* ---------- 8. Eventos ---------- */
+/* ---------- 8. Oponente por IA (API da Anthropic) ---------- */
+// A chave fica só neste navegador, numa entrada própria do localStorage.
+// Ela nunca entra no estado da partida, no código copiado, no histórico nem em mensagens de erro.
+const CHAVE_IA = 'mesaCommander.ia.v1';
+const URL_API = 'https://api.anthropic.com/v1/messages';
+const MODELOS_IA = [
+  ['claude-opus-5-5', 'Claude Opus 5.5 (joga melhor, recomendado)'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (cerca de metade do custo)'],
+  ['claude-haiku-5-5', 'Claude Haiku 5.5 (o mais barato, joga pior)']
+];
+const ESFORCOS_IA = [['low', 'Rápido (gasta menos)'], ['medium', 'Equilibrado'], ['high', 'Caprichado (gasta mais)']];
+const MAX_PASSOS_IA = 40; // limite de chamadas por sequência, para não gastar sem fim
+
+let cfgIA = { chave: '', modelo: 'claude-opus-5-5', esforco: 'medium', autoTurno: true };
+function lerCfgIA() {
+  try { const c = JSON.parse(localStorage.getItem(CHAVE_IA) || 'null'); if (c) cfgIA = { ...cfgIA, ...c }; } catch (_) {}
+}
+function salvarCfgIA() { try { localStorage.setItem(CHAVE_IA, JSON.stringify(cfgIA)); } catch (_) {} }
+
+// Estado de execução da IA (só na memória: não vai para a partida salva)
+const ia = { rodando: false, ji: null, controle: null, pergunta: null, feed: [], rascunho: '',
+  uso: { entrada: 0, saida: 0 } };
+const idxIA = () => estado.jogadores.findIndex(j => j.controle === 'ia');
+const iaAgindo = () => ia.rodando && !ia.pergunta;
+const nomeModelo = () => (MODELOS_IA.find(m => m[0] === cfgIA.modelo)?.[1] || cfgIA.modelo).replace(/ \(.*/, '');
+const limitar = (v, min, max) => Math.max(min, Math.min(max, Math.trunc(Number(v)) || min));
+
+// Tira qualquer coisa parecida com chave de um texto antes de mostrar
+function limparSegredo(t) {
+  let s = String(t ?? '');
+  if (cfgIA.chave) s = s.split(cfgIA.chave).join('[chave oculta]');
+  return s.replace(/sk-ant-[A-Za-z0-9_\-]+/g, '[chave oculta]');
+}
+
+// Mensagens do painel: fala (da IA), acao, pergunta, erro, humano
+function falaIA(texto, tipo = 'fala') {
+  texto = limparSegredo(texto).trim();
+  if (!texto) return;
+  ia.feed.push({ tipo, texto });
+  if (ia.feed.length > 60) ia.feed.shift();
+  if (tipo === 'fala' || tipo === 'pergunta') { registrar(`${J(ia.ji ?? idxIA())?.nome || 'IA'} (IA): ${texto.slice(0, 300)}`); salvar(); }
+  render();
+}
+
+// ---- O que a IA enxerga da mesa ----
+function cartaParaIA(jog, inst, comTexto) {
+  const c = cartaDe(inst);
+  const o = { uid: inst.uid, nome: nomeDe(inst) };
+  if (inst.ficha) { o.ficha = true; if (inst.ficha.pt) o.pt = inst.ficha.pt; }
+  else if (c) {
+    if (c.custo) o.custo = c.custo;
+    o.tipo = c.tipo;
+    if (c.pt) o.pt = c.pt;
+    if (comTexto && c.texto) o.texto = c.texto;
+  }
+  if (inst.virada) o.virada = true;
+  if (inst.verso) o.transformada = true;
+  const m = Object.entries(inst.cont || {}).filter(([, v]) => v);
+  if (m.length) o.marcadores = Object.fromEntries(m);
+  if (!inst.ficha && jog.comandantes.includes(inst.carta)) {
+    o.comandante = true;
+    o.impostoAPagar = (inst.imposto || 0) * 2;
+  }
+  return o;
+}
+function danoCmdRecebido(jog) {
+  return Object.entries(jog.danoCmd).filter(([, v]) => v).map(([k, v]) => {
+    const [oi, id] = k.split(':');
+    return { comandante: cache.cartas[id]?.nome || id, de: J(+oi)?.nome || '?', dano: v };
+  });
+}
+function estadoParaIA(ji) {
+  const oi = (ji + 1) % estado.jogadores.length;
+  const lado = (jog, ehEu) => ({
+    nome: jog.nome, vida: jog.vida, veneno: jog.veneno, danoDeComandanteRecebido: danoCmdRecebido(jog),
+    ...(ehEu ? { mao: jog.zonas.mao.map(x => cartaParaIA(jog, x, true)) }
+      : { cartasNaMao: jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length }),
+    cartasNoGrimorio: jog.maoOculta ? Math.max(0, jog.zonas.grimorio.length - jog.maoQtd) : jog.zonas.grimorio.length,
+    zonaDeComando: jog.zonas.comando.map(x => cartaParaIA(jog, x, true)),
+    campo: jog.zonas.campo.map(x => cartaParaIA(jog, x, true)),
+    cemiterio: jog.zonas.cemiterio.map(x => ({ uid: x.uid, nome: nomeDe(x) })),
+    exilio: jog.zonas.exilio.map(x => ({ uid: x.uid, nome: nomeDe(x) }))
+  });
+  return JSON.stringify({
+    turno: estado.turno, vezDe: J(estado.vez).nome, ehSuaVez: estado.vez === ji,
+    primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0,
+    voce: lado(J(ji), true), oponente: lado(J(oi), false),
+    ultimosEventos: estado.log.slice(0, 10).map(l => l.replace(/^\d\d:\d\d · /, ''))
+  });
+}
+
+// ---- Instruções e ferramentas (tool use estrito: a mesa só aceita ações bem formadas) ----
+const PROMPT_IA = `Você é Claude e está jogando Magic: The Gathering no formato Commander 1x1 contra uma pessoa, numa mesa virtual. Você controla um lado com o seu deck; a pessoa controla o outro lado sozinha, mexendo nas próprias cartas.
+
+Regras: siga as regras oficiais de Commander em duelo. 40 de vida; perde quem chega a 0 de vida, a 10 de veneno ou a 21 de dano de combate de um mesmo comandante. Imposto de comandante: +2 de mana genérica por cada vez que ele já foi conjurado da zona de comando (o campo impostoAPagar já traz o valor). Quem começa não compra no primeiro turno. Um terreno por turno, salvo efeito. Mão máxima de 7 no fim do turno. O texto oracle das cartas é a verdade; se não tiver certeza do que uma carta faz, use ler_carta. Não invente cartas nem efeitos.
+
+Como a mesa funciona: ela não aplica regras nem controla mana. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Pague os custos você mesmo, virando terrenos ou outras fontes de mana com virar_carta, e acompanhe a mana que ainda tem. Permanentes vão da mão para o campo com mover_carta. Instantâneas e feitiços vão da mão para o cemitério (ou exílio, se a carta mandar) e você aplica o efeito com as outras ferramentas. Fichas nascem com criar_ficha. Sempre se refira às cartas pelo uid que a mesa mostra.
+
+O que é oculto: do oponente você vê só quantas cartas ele tem na mão e no grimório. Não olhe o seu grimório a não ser quando um efeito mandar (buscar_no_grimorio, olhar_topo).
+
+A sua vez, nesta ordem: desvirar_tudo; comprar 1 (salvo no primeiro turno de quem começa); fase principal (terreno, mágicas); combate; segunda fase principal; no fim, descarte até ficar com 7 e chame encerrar com passar_vez = true. Lembre e aplique os gatilhos de manutenção, de compra e de fim de turno das suas cartas.
+
+Combate na sua vez: declare os atacantes virando-os com virar_carta (salvo vigilância). Depois use perguntar_jogador dizendo quem ataca (nome, poder/resistência) e perguntando como o oponente bloqueia e se ele responde. Com a resposta, resolva tudo você mesmo: dano no oponente com ajustar_contador, ou com dano_de_comandante quando quem bate é o seu comandante (nunca registre o mesmo dano nas duas); criaturas mortas dos dois lados vão para o cemitério com mover_carta. Na sua vez, quem registra o resultado do combate é você.
+
+Na vez do oponente: ele joga sozinho e registra o resultado do combate dele. Você entra quando ele fala com você: declare bloqueios dizendo qual criatura sua bloqueia qual atacante, use as respostas que tiver (instantâneas, habilidades) e chame encerrar sem passar a vez. Se não tiver nada útil a fazer, só encerre.
+
+Perguntas: use perguntar_jogador quando a decisão é do oponente (bloqueios, escolhas dele, sacrifícios dele, se ele responde a algo importante seu) ou quando falta uma informação que a mesa não mostra. Não pergunte o que você mesmo pode decidir.
+
+Jogue para ganhar, com boas jogadas e sem trapacear. Fale em português do Brasil e seja breve: antes de cada grupo de ações, escreva uma frase dizendo o que vai fazer, em linguagem de mesa. Termine sempre chamando encerrar.`;
+
+const objeto = props => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false });
+const ferramenta = (name, description, props = {}) => ({ name, description, strict: true, input_schema: objeto(props) });
+const tUid = { type: 'string', description: 'uid da carta, como aparece na mesa' };
+const FERRAMENTAS_IA = [
+  ferramenta('ver_mesa', 'Mostra a mesa como está agora: as duas mesas, a sua mão, vida, veneno e dano de comandante. Use quando o oponente pode ter mexido em algo.'),
+  ferramenta('ler_carta', 'Lê o texto oracle completo de uma carta pelo uid: suas cartas, ou cartas públicas do oponente (campo, comando, cemitério, exílio).', { uid: tUid }),
+  ferramenta('buscar_no_grimorio', 'Procura cartas no SEU grimório pelo nome ou pelo tipo (texto vazio lista tudo). Use só quando um efeito mandar procurar; depois mova a escolhida e embaralhe se o efeito pedir.', { texto: { type: 'string' } }),
+  ferramenta('olhar_topo', 'Olha as N cartas do topo do SEU grimório, quando um efeito permitir (vidência, olhar o topo).', { quantidade: { type: 'integer' } }),
+  ferramenta('comprar', 'Compra cartas do topo do seu grimório para a sua mão.', { quantidade: { type: 'integer' } }),
+  ferramenta('mover_carta', 'Move uma carta pelo uid. Suas cartas: de qualquer zona para qualquer destino (campo = baixar ou conjurar do comando; comando só para o seu comandante). Cartas do oponente: só as que estão no campo, quando um efeito seu destruir, exilar ou devolver, ou quando morrem no seu combate; vão para as zonas do dono. topo e fundo são o topo e o fundo do grimório do dono.',
+    { uid: tUid, destino: { type: 'string', enum: ['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando'] } }),
+  ferramenta('virar_carta', 'Vira (para pagar mana, atacar ou ativar) ou desvira uma permanente que está no campo.', { uid: tUid, virada: { type: 'boolean' } }),
+  ferramenta('desvirar_tudo', 'Desvira todas as suas permanentes (etapa de desvirar da sua vez).'),
+  ferramenta('ajustar_contador', 'Muda a vida ou o veneno de você ou do oponente. delta negativo tira, positivo soma.',
+    { jogador: { type: 'string', enum: ['eu', 'oponente'] }, contador: { type: 'string', enum: ['vida', 'veneno'] }, delta: { type: 'integer' }, motivo: { type: 'string' } }),
+  ferramenta('dano_de_comandante', 'Registra dano de combate causado por um comandante: soma no dano de comandante de quem recebe e tira a mesma quantidade de vida. Não use ajustar_contador para esse mesmo dano.',
+    { comandante_uid: tUid, quem_recebe: { type: 'string', enum: ['eu', 'oponente'] }, quantidade: { type: 'integer' } }),
+  ferramenta('marcador', 'Põe (delta positivo) ou tira (negativo) marcadores numa permanente no campo.',
+    { uid: tUid, tipo: { type: 'string', enum: ['+1/+1', 'Lealdade', 'Carga', 'Outro'] }, delta: { type: 'integer' } }),
+  ferramenta('criar_ficha', 'Cria fichas no seu campo.',
+    { nome: { type: 'string' }, poder_resistencia: { type: 'string', description: 'Ex.: 1/1. Texto vazio se não for criatura.' }, cor: { type: 'string', enum: ['W', 'U', 'B', 'R', 'G', 'M', 'C'] }, quantidade: { type: 'integer' } }),
+  ferramenta('transformar', 'Vira uma carta de duas faces sua, no campo, para a outra face.', { uid: tUid }),
+  ferramenta('embaralhar', 'Embaralha o seu grimório.'),
+  ferramenta('mulligan', 'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. Depois mande para o fundo, com mover_carta, uma carta para cada mulligan feito além do primeiro (no Commander o primeiro é grátis).'),
+  ferramenta('perguntar_jogador', 'Pergunta algo ao oponente e espera a resposta dele (bloqueios, escolhas que são dele, se ele responde a uma mágica sua). A resposta volta junto com a mesa atualizada.', { pergunta: { type: 'string' } }),
+  ferramenta('encerrar', 'Termina a sua sequência de ações. passar_vez = true só quando é a sua vez e você terminou o turno inteiro.',
+    { resumo: { type: 'string', description: 'Uma ou duas frases para o oponente.' }, passar_vez: { type: 'boolean' } })
+];
+// Ferramentas que mudam a mesa (aparecem no painel como ação)
+const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'transformar', 'embaralhar', 'mulligan']);
+
+function acharEmQualquer(uid) {
+  for (let i = 0; i < estado.jogadores.length; i++) {
+    const a = acharInst(J(i), uid);
+    if (a) return { ...a, ji: i };
+  }
+  return null;
+}
+const listaParaIA = arr => arr.map(x => `${x.uid}: ${nomeDe(x)}${cartaDe(x)?.tipo ? ' — ' + cartaDe(x).tipo : ''}`).join('\n') || '(nada)';
+function passarVez() { estado.vez = (estado.vez + 1) % estado.jogadores.length; if (estado.vez === 0) estado.turno++; }
+
+// Aplica uma ação pedida pela IA. Toda mudança passa por agir(), então "Desfazer" funciona passo a passo.
+async function executarFerramenta(ji, nome, ent) {
+  const eu = J(ji), oi = (ji + 1) % estado.jogadores.length, op = J(oi);
+  const qual = q => q === 'eu' ? ji : oi;
+  const ok = texto => ({ texto });
+  const erro = texto => ({ texto, erro: true });
+  const noCampo = uid => { const a = acharEmQualquer(uid); return a && a.zona === 'campo' ? a : null; };
+  switch (nome) {
+    case 'ver_mesa': return ok(estadoParaIA(ji));
+    case 'ler_carta': {
+      const a = acharEmQualquer(ent.uid);
+      if (!a) return erro('Não achei carta com esse uid.');
+      if (a.ji !== ji && !['campo', 'comando', 'cemiterio', 'exilio'].includes(a.zona)) return erro('Essa carta está oculta para você.');
+      return ok(JSON.stringify({ ...cartaParaIA(J(a.ji), a.inst, true), dono: J(a.ji).nome, zona: ZONAS[a.zona] }));
+    }
+    case 'buscar_no_grimorio': {
+      const q = norm(ent.texto || '');
+      return ok(listaParaIA(eu.zonas.grimorio.filter(x => !q || norm(nomeDe(x) + ' ' + (cartaDe(x)?.tipo || '')).includes(q)).slice(0, 100)));
+    }
+    case 'olhar_topo': return ok(listaParaIA(eu.zonas.grimorio.slice(0, limitar(ent.quantidade, 1, 20))));
+    case 'comprar': {
+      const n = limitar(ent.quantidade, 1, 20);
+      const antes = eu.zonas.mao.length;
+      agir(() => comprar(ji, n), `${eu.nome} comprou ${n} carta(s)`);
+      const novas = eu.zonas.mao.slice(antes);
+      return ok(`Comprou ${novas.length}: ${JSON.stringify(novas.map(x => cartaParaIA(eu, x, true)))}`);
+    }
+    case 'mover_carta': {
+      const a = acharEmQualquer(ent.uid);
+      if (!a) return erro('Não achei carta com esse uid.');
+      if (a.ji !== ji && a.zona !== 'campo') return erro('Das cartas do oponente, você só pode mover as que estão no campo.');
+      if (ent.destino === 'comando' && (a.inst.ficha || !J(a.ji).comandantes.includes(a.inst.carta))) return erro('Só o comandante vai para a zona de comando.');
+      if (a.zona === ent.destino) return erro('A carta já está nessa zona.');
+      const doComando = a.zona === 'comando' && ent.destino === 'campo';
+      agir(() => mover(a.ji, ent.uid, ent.destino));
+      const rot = { topo: 'topo do grimório', fundo: 'fundo do grimório' }[ent.destino] || ZONAS[ent.destino].toLowerCase();
+      return ok(`${nomeDe(a.inst)} (${J(a.ji).nome}) → ${rot}.` + (doComando ? ` Na próxima vez, o imposto será +${a.inst.imposto * 2}.` : ''));
+    }
+    case 'virar_carta': {
+      const a = noCampo(ent.uid); if (!a) return erro('Essa carta não está no campo.');
+      agir(() => { a.inst.virada = !!ent.virada; });
+      return ok(`${nomeDe(a.inst)} ${ent.virada ? 'virada' : 'desvirada'}.`);
+    }
+    case 'desvirar_tudo':
+      agir(() => eu.zonas.campo.forEach(x => { x.virada = false; }), `${eu.nome} desvirou tudo`);
+      return ok('Suas permanentes foram desviradas.');
+    case 'ajustar_contador': {
+      const j = J(qual(ent.jogador)); const d = Math.trunc(Number(ent.delta)) || 0;
+      if (!d) return erro('delta precisa ser diferente de zero.');
+      const vida = ent.contador !== 'veneno';
+      agir(() => { if (vida) j.vida += d; else j.veneno = Math.max(0, j.veneno + d); },
+        `${j.nome}: ${vida ? 'vida' : 'veneno'} ${d > 0 ? '+' : ''}${d}${ent.motivo ? ` (${ent.motivo})` : ''}`);
+      return ok(`${j.nome}: ${vida ? 'vida' : 'veneno'} ${d > 0 ? '+' : ''}${d}, agora ${vida ? j.vida : j.veneno}.`);
+    }
+    case 'dano_de_comandante': {
+      const a = acharEmQualquer(ent.comandante_uid);
+      if (!a || a.inst.ficha || !J(a.ji).comandantes.includes(a.inst.carta)) return erro('Esse uid não é de um comandante.');
+      const alvo = J(qual(ent.quem_recebe));
+      if (alvo === J(a.ji)) return erro('O dano de comandante é contado em quem recebe, vindo do comandante do outro jogador.');
+      const q = limitar(ent.quantidade, 1, 999); const k = `${a.ji}:${a.inst.carta}`;
+      agir(() => { alvo.danoCmd[k] = (alvo.danoCmd[k] || 0) + q; alvo.vida -= q; }, `${alvo.nome}: ${q} de dano de comandante de ${nomeDe(a.inst)}`);
+      return ok(`${alvo.nome} recebeu ${q} de ${nomeDe(a.inst)}: ${alvo.danoCmd[k]} no total, vida ${alvo.vida}.`);
+    }
+    case 'marcador': {
+      const a = noCampo(ent.uid); if (!a) return erro('Essa carta não está no campo.');
+      const d = Math.trunc(Number(ent.delta)) || 0;
+      agir(() => { a.inst.cont ||= {}; a.inst.cont[ent.tipo] = (a.inst.cont[ent.tipo] || 0) + d; });
+      return ok(`${nomeDe(a.inst)}: ${ent.tipo} ${d > 0 ? '+' : ''}${d} (agora ${a.inst.cont[ent.tipo]}).`);
+    }
+    case 'criar_ficha': {
+      const qtd = limitar(ent.quantidade, 1, 50);
+      const fichaNome = String(ent.nome || 'Ficha').slice(0, 40), pt = String(ent.poder_resistencia || '').slice(0, 10);
+      const cor = ['W', 'U', 'B', 'R', 'G', 'M', 'C'].includes(ent.cor) ? ent.cor : 'C';
+      const criadas = [];
+      agir(() => { for (let k = 0; k < qtd; k++) { const f = { uid: novoUid(), carta: null, ficha: { nome: fichaNome, pt, cor }, virada: false, cont: {} }; eu.zonas.campo.push(f); criadas.push(f.uid); } },
+        `${eu.nome} criou ${qtd} ficha(s) ${fichaNome}`);
+      return ok(`Criou ${qtd} ficha(s) ${fichaNome}${pt ? ' ' + pt : ''}. uids: ${criadas.join(', ')}`);
+    }
+    case 'transformar': {
+      const a = noCampo(ent.uid); if (!a || a.ji !== ji) return erro('Essa carta não é sua ou não está no campo.');
+      agir(() => { a.inst.verso = !a.inst.verso; }, `${eu.nome} transformou ${nomeDe(a.inst)}`);
+      return ok(`${nomeDe(a.inst)} transformada.`);
+    }
+    case 'embaralhar':
+      agir(() => embaralhar(eu.zonas.grimorio), `${eu.nome} embaralhou o grimório`);
+      return ok('Grimório embaralhado.');
+    case 'mulligan':
+      agir(() => { eu.zonas.grimorio.push(...eu.zonas.mao); eu.zonas.mao = []; embaralhar(eu.zonas.grimorio); comprar(ji, 7); }, `${eu.nome} fez mulligan`);
+      return ok(`Nova mão: ${JSON.stringify(eu.zonas.mao.map(x => cartaParaIA(eu, x, true)))}`);
+    case 'perguntar_jogador': {
+      const resp = await esperarResposta(String(ent.pergunta || ''));
+      if (resp === null) return { texto: 'O oponente parou a IA.', fim: true };
+      return ok(`Resposta de ${op.nome}: ${resp}\n\nMesa agora:\n${estadoParaIA(ji)}`);
+    }
+    case 'encerrar':
+      if (ent.resumo) falaIA(ent.resumo);
+      if (ent.passar_vez && estado.vez === ji) agir(passarVez, `${eu.nome} passou a vez`);
+      return { texto: 'ok', fim: true };
+    default: return erro('Ferramenta desconhecida.');
+  }
+}
+
+function esperarResposta(pergunta) {
+  return new Promise(res => { ia.pergunta = { texto: limparSegredo(pergunta), res }; ia.rascunho = ''; falaIA(pergunta, 'pergunta'); });
+}
+
+function textoInicial(ji, pedido) {
+  const eu = J(ji); const minhaVez = estado.vez === ji;
+  let situacao;
+  if (pedido?.tipo === 'inicio') situacao = 'A partida acabou de começar. Olhe a sua mão inicial e decida se mantém ou faz mulligan. ' +
+    (minhaVez ? 'Depois jogue o seu primeiro turno (quem começa não compra no turno 1).' : 'O oponente começa: depois de decidir a mão, chame encerrar sem passar a vez.');
+  else if (pedido?.texto) situacao = `Mensagem do oponente: «${pedido.texto}»\nResponda com as suas ações (respostas, bloqueios, escolhas) e chame encerrar. ` +
+    (minhaVez ? 'É a sua vez: continue o turno de onde parou e passe a vez quando terminar.' : 'Não é a sua vez: não passe a vez.');
+  else situacao = minhaVez ? `Começou a sua vez (turno ${estado.turno}). Jogue o turno inteiro e passe a vez no fim.`
+    : 'Não é a sua vez. Veja se há algo a fazer agora e chame encerrar sem passar a vez.';
+  return `${situacao}\n\nVocê é ${eu.nome}. Mesa agora:\n${estadoParaIA(ji)}`;
+}
+
+// Chamada direta do navegador à API da Anthropic, com a chave de quem joga
+async function chamarAPI(mensagens, sinal) {
+  const comFallback = cfgIA.modelo !== 'claude-haiku-5-5'; // Haiku 5.5 não tem modelo reserva no servidor
+  const corpo = {
+    model: cfgIA.modelo, max_tokens: 16000, system: PROMPT_IA, tools: FERRAMENTAS_IA,
+    tool_choice: { type: 'auto' }, messages: mensagens,
+    output_config: { effort: cfgIA.esforco },
+    cache_control: { type: 'ephemeral' } // reaproveita instruções e histórico entre as chamadas da mesma vez
+  };
+  if (comFallback) corpo.fallbacks = 'default'; // se o modelo recusar, o servidor tenta o modelo reserva
+  const cabecalhos = {
+    'content-type': 'application/json', 'x-api-key': cfgIA.chave, 'anthropic-version': '2026-10-21',
+    'anthropic-dangerous-direct-browser-access': 'true'
+  };
+  if (comFallback) cabecalhos['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+  for (let t = 0; ; t++) {
+    let r;
+    try {
+      r = await fetch(URL_API, { method: 'POST', signal: sinal, headers: cabecalhos, body: JSON.stringify(corpo) });
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      if (t < 2) { await espera(2000 * (t + 1)); continue; }
+      throw new Error('Não consegui falar com a API da Anthropic. Confira a internet.');
+    }
+    if (r.ok) return r.json();
+    let msg = '';
+    try { msg = (await r.json())?.error?.message || ''; } catch (_) {}
+    if ([429, 500, 503, 529].includes(r.status) && t < 3) {
+      await espera(Math.min(30, Number(r.headers.get('retry-after')) || 4 * (t + 1)) * 1000);
+      if (sinal?.aborted) throw new DOMException('parado', 'AbortError');
+      continue;
+    }
+    throw new Error(mensagemDeErro(r.status, msg));
+  }
+}
+function mensagemDeErro(st, msg) {
+  const base = {
+    400: 'A API não aceitou o pedido', 401: 'A chave da API não foi aceita. Confira no botão IA',
+    403: 'Esta chave não tem permissão para esse modelo', 404: 'Esse modelo não está disponível para esta chave',
+    413: 'O pedido ficou grande demais', 429: 'Limite de uso da API atingido. Espere um pouco e tente de novo',
+    529: 'A API está sobrecarregada. Tente de novo em instantes'
+  }[st] || `A API respondeu com erro ${st}`;
+  return limparSegredo(base + (msg ? ` (${String(msg).slice(0, 200)})` : '') + '.');
+}
+
+// Laço da IA: manda a mesa, aplica as ações pedidas e devolve o resultado, até ela chamar "encerrar"
+async function rodarIA(ji, pedido = null) {
+  if (ia.rodando || ji < 0 || J(ji)?.controle !== 'ia' || estado.fase !== 'jogo') return;
+  if (!cfgIA.chave) { modalConfigIA('Cole a sua chave da API para a IA jogar.'); return; }
+  ia.rodando = true; ia.ji = ji; ia.controle = new AbortController();
+  render();
+  const msgs = [{ role: 'user', content: textoInicial(ji, pedido) }];
+  try {
+    for (let passo = 0; passo < MAX_PASSOS_IA; passo++) {
+      const r = await chamarAPI(msgs, ia.controle.signal);
+      ia.uso.entrada += (r.usage?.input_tokens || 0) + (r.usage?.cache_read_input_tokens || 0) + (r.usage?.cache_creation_input_tokens || 0);
+      ia.uso.saida += r.usage?.output_tokens || 0;
+      if (r.stop_reason === 'refusal') { falaIA('A API recusou este pedido e a IA parou. Tente de novo ou troque o modelo.', 'erro'); break; }
+      msgs.push({ role: 'assistant', content: r.content }); // volta sem mudar nada (inclui blocos de raciocínio)
+      for (const b of r.content) if (b.type === 'text') falaIA(b.text);
+      const usos = r.content.filter(b => b.type === 'tool_use');
+      if (!usos.length) {
+        if (r.stop_reason === 'max_tokens') falaIA('A resposta da IA foi cortada por ser longa demais. Peça para ela continuar.', 'erro');
+        break;
+      }
+      const resultados = []; let fim = false;
+      for (const u of usos) {
+        if (!ia.rodando) break;
+        let res;
+        try { res = await executarFerramenta(ji, u.name, u.input || {}); }
+        catch (e) { res = { texto: 'A ação falhou: ' + (e?.message || e), erro: true }; }
+        if (MUTANTES_IA.has(u.name) && !res.erro) falaIA(res.texto.split('\n')[0].slice(0, 200), 'acao');
+        resultados.push({ type: 'tool_result', tool_use_id: u.id, content: res.texto, ...(res.erro ? { is_error: true } : {}) });
+        if (res.fim) fim = true;
+      }
+      if (fim || !ia.rodando) break;
+      msgs.push({ role: 'user', content: resultados });
+      if (passo === MAX_PASSOS_IA - 1) falaIA(`A IA chegou ao limite de ${MAX_PASSOS_IA} chamadas seguidas e parou. Fale com ela para continuar.`, 'erro');
+    }
+  } catch (e) {
+    if (e?.name !== 'AbortError') falaIA(limparSegredo(e?.message || 'Erro desconhecido.'), 'erro');
+  } finally {
+    ia.rodando = false; ia.pergunta = null; ia.controle = null;
+    salvar(); render();
+  }
+}
+function pararIA() {
+  if (!ia.rodando) return;
+  ia.rodando = false;
+  ia.controle?.abort();
+  if (ia.pergunta) { const p = ia.pergunta; ia.pergunta = null; p.res(null); }
+  falaIA('IA parada.', 'erro');
+}
+
+function htmlPainelIA() {
+  const ji = idxIA(); if (ji < 0) return '';
+  const jog = J(ji);
+  const feed = ia.feed.slice(-30).map(f => `<div class="fala ${f.tipo}">${f.tipo === 'humano' ? 'Você: ' : ''}${esc(f.texto)}</div>`).join('')
+    || `<div class="sutil">${esc(jog.nome)} ainda não jogou nesta sessão.</div>`;
+  let corpo;
+  if (!cfgIA.chave) corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar sozinha, cole a sua chave da API da Anthropic.</p>
+    <div class="acoes"><button class="pri" data-a="configIA">Configurar a IA</button></div>`;
+  else if (ia.pergunta) corpo = `<div class="pergunta"><b>${esc(jog.nome)} pergunta:</b> ${esc(ia.pergunta.texto)}</div>
+    <textarea id="respIA" rows="2" placeholder="Sua resposta (Enter envia)">${esc(ia.rascunho)}</textarea>
+    <div class="acoes"><button class="pri" data-a="responderIA">Responder</button><button data-a="pararIA">Parar a IA</button></div>`;
+  else if (ia.rodando) corpo = `<div class="pensando">${esc(jog.nome)} está pensando…</div>
+    <div class="acoes"><button data-a="pararIA">Parar a IA</button></div>`;
+  else corpo = `<textarea id="msgIA" rows="2" placeholder="Fale com ${esc(jog.nome)} (Enter envia): “Ataco com Dina e o Zumbi, você bloqueia?”">${esc(ia.rascunho)}</textarea>
+    <div class="acoes"><button class="pri" data-a="enviarIA">Enviar</button>${estado.vez === ji ? `<button data-a="jogarIA">${esc(jog.nome)} joga a vez</button>` : ''}</div>`;
+  return `<section class="painel-ia" aria-label="Oponente por IA">
+    <div class="cab"><b>${esc(jog.nome)} · IA</b><span class="sutil">${esc(nomeModelo())} · nesta sessão: ${ia.uso.entrada.toLocaleString('pt-BR')} tokens de entrada, ${ia.uso.saida.toLocaleString('pt-BR')} de saída</span>
+    <button class="min" data-a="configIA">Configurar</button></div>
+    <div class="feed" aria-live="polite">${feed}</div>${corpo}</section>`;
+}
+
+function modalConfigIA(aviso = '') {
+  const opc = (lista, atual) => lista.map(([v, r]) => `<option value="${v}" ${v === atual ? 'selected' : ''}>${esc(r)}</option>`).join('');
+  abrirModal(`<h3><span>Oponente por IA</span>${btFechar}</h3>
+    ${aviso ? `<p class="mau">${esc(aviso)}</p>` : ''}
+    <p class="sutil">Na preparação, escolha "Claude (IA)" em "Quem controla" para o jogador que a IA vai jogar. A mesa chama a API da Anthropic direto deste navegador, com a sua chave.</p>
+    <div class="aviso-custo">O uso é cobrado na sua conta da API da Anthropic, por tokens, e cada vez da IA faz várias chamadas com a mesa inteira. O painel da IA mostra quantos tokens já foram gastos. Crie a chave em <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com/settings/keys</a>; a conta da API precisa de créditos e é separada da assinatura do claude.ai.</div>
+    <div class="form">
+      <label style="grid-column:1/-1">Chave da API <input id="iaChave" type="password" autocomplete="off" spellcheck="false" placeholder="${cfgIA.chave ? 'Chave guardada neste navegador (cole outra para trocar)' : 'sk-ant-…'}"></label>
+      <label>Modelo <select id="iaModelo">${opc(MODELOS_IA, cfgIA.modelo)}</select></label>
+      <label>Capricho da jogada <select id="iaEsforco">${opc(ESFORCOS_IA, cfgIA.esforco)}</select></label>
+    </div>
+    <label class="sutil"><input type="checkbox" id="iaAuto" ${cfgIA.autoTurno ? 'checked' : ''}> Quando eu passar a vez, a IA começa a jogar sozinha</label>
+    <p class="sutil">A chave fica guardada só neste navegador. Ela não entra no código da partida, no histórico nem no repositório. Num computador de outra pessoa, toque em "Esquecer chave" ao terminar.</p>
+    <div class="acoes"><button class="pri" data-a="salvarIA">Salvar</button>${cfgIA.chave ? '<button data-a="esquecerChave">Esquecer chave</button>' : ''}</div>`);
+}
+
+/* ---------- 9. Eventos ---------- */
 async function carregarDeck(ji) {
   const jog = J(ji);
   const chk = $('#chk' + ji);
@@ -649,7 +1081,12 @@ async function carregarDeck(ji) {
 
 const acoes = {
   carregar: d => carregarDeck(+d.j),
-  comecar: () => agir(comecarPartida),
+  comecar: () => {
+    agir(comecarPartida);
+    ia.feed = [];
+    // Com a IA na mesa, ela decide a mão inicial (e joga, se for a primeira)
+    if (idxIA() >= 0 && cfgIA.chave) rodarIA(idxIA(), { tipo: 'inicio' });
+  },
   ver: d => modalCarta(+d.j, d.u),
   pilha: d => modalPilha(+d.j, d.z),
   pilhaVer: d => modalPilha(+d.j, d.z),
@@ -677,8 +1114,12 @@ const acoes = {
       `${J(+d.j).nome} criou ${qtd} ficha(s) ${nome}`);
     fecharModal();
   },
-  passar: () => agir(() => { estado.vez = (estado.vez + 1) % estado.jogadores.length; if (estado.vez === 0) estado.turno++; }, 'Passou a vez'),
-  desfazer: () => { if (!pilhaDesfazer.length) return; estado = JSON.parse(pilhaDesfazer.pop()); salvar(); fecharModal(); render(); },
+  passar: () => {
+    agir(passarVez, 'Passou a vez');
+    // Se a vez caiu na IA, ela começa sozinha (quando essa opção está ligada)
+    if (J(estado.vez).controle === 'ia' && cfgIA.autoTurno && cfgIA.chave) rodarIA(estado.vez);
+  },
+  desfazer: () => { if (!pilhaDesfazer.length || iaAgindo()) return; estado = JSON.parse(pilhaDesfazer.pop()); salvar(); fecharModal(); render(); },
   historico: modalHistorico,
   arquivo: modalArquivo,
   copiar: () => { const t = $('#codigo'); t.select(); navigator.clipboard?.writeText(t.value).then(() => { $('#msgArq').textContent = 'Código copiado.'; }).catch(() => { $('#msgArq').textContent = 'Selecionei o código: copie com Ctrl+C.'; }); },
@@ -692,7 +1133,28 @@ const acoes = {
     } catch (_) { $('#msgArq').textContent = 'Esse código não parece ser de uma partida da Mesa Commander.'; }
   },
   novaPartida: () => modalConfirmar('Voltar para a preparação? As listas de deck ficam guardadas.', 'confirmarNova'),
-  confirmarNova: () => { agir(() => { estado.fase = 'preparacao'; }, 'Voltou para a preparação'); fecharModal(); },
+  confirmarNova: () => { pararIA(); agir(() => { estado.fase = 'preparacao'; }, 'Voltou para a preparação'); fecharModal(); },
+  // Oponente por IA
+  configIA: () => modalConfigIA(),
+  salvarIA: () => {
+    const nova = $('#iaChave').value.trim();
+    if (nova) cfgIA.chave = nova;
+    cfgIA.modelo = $('#iaModelo').value; cfgIA.esforco = $('#iaEsforco').value; cfgIA.autoTurno = $('#iaAuto').checked;
+    salvarCfgIA(); fecharModal(); render();
+  },
+  esquecerChave: () => { cfgIA.chave = ''; salvarCfgIA(); modalConfigIA(); render(); },
+  enviarIA: () => {
+    const t = ia.rascunho.trim(); if (!t || ia.rodando) return;
+    ia.rascunho = ''; falaIA(t, 'humano'); rodarIA(idxIA(), { texto: t });
+  },
+  jogarIA: () => rodarIA(idxIA()),
+  responderIA: () => {
+    if (!ia.pergunta) return;
+    const t = ia.rascunho.trim() || '(sem resposta)';
+    const p = ia.pergunta; ia.pergunta = null; ia.rascunho = '';
+    falaIA(t, 'humano'); p.res(t);
+  },
+  pararIA: () => pararIA(),
   fechar: fecharModal,
   fecharFundo: (d, el, ev) => { if (ev.target === el) fecharModal(); }
 };
@@ -705,7 +1167,9 @@ document.addEventListener('click', ev => {
 });
 // Campos da preparação gravam direto no estado
 document.addEventListener('input', ev => {
-  const el = ev.target; const campo = el.dataset?.campo; if (!campo) return;
+  const el = ev.target;
+  if (el.id === 'msgIA' || el.id === 'respIA') { ia.rascunho = el.value; return; }
+  const campo = el.dataset?.campo; if (!campo) return;
   const jog = J(+el.dataset.j);
   if (campo === 'nome') jog.nome = el.value;
   else if (campo === 'lista') jog.lista = el.value;
@@ -713,15 +1177,30 @@ document.addEventListener('input', ev => {
   salvar();
 });
 document.addEventListener('change', ev => {
-  const el = ev.target; const campo = el.dataset?.campo; if (!campo?.startsWith('cmd')) return;
+  const el = ev.target; const campo = el.dataset?.campo;
+  if (campo === 'controle') {
+    // Só um jogador pode ser a IA; a IA tem mão de verdade, escondida na tela
+    const ji = +el.dataset.j;
+    estado.jogadores.forEach((j, i) => { if (el.value === 'ia' && i !== ji && j.controle === 'ia') j.controle = 'humano'; });
+    J(ji).controle = el.value;
+    if (el.value === 'ia') J(ji).maoOculta = false;
+    salvar(); render(); return;
+  }
+  if (!campo?.startsWith('cmd')) return;
   const jog = J(+el.dataset.j); const pos = +campo.slice(3);
   const novos = [...jog.comandantes]; novos[pos] = el.value;
   jog.comandantes = novos.filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
   salvar(); render();
 });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape') fecharModal(); });
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') fecharModal();
+  if (ev.key === 'Enter' && !ev.shiftKey && (ev.target.id === 'msgIA' || ev.target.id === 'respIA')) {
+    ev.preventDefault(); acoes[ev.target.id === 'msgIA' ? 'enviarIA' : 'responderIA']();
+  }
+});
 
 lerArmazenado();
+lerCfgIA();
 render();
 }
 </script>
