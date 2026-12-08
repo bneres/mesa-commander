@@ -1,0 +1,317 @@
+// Testes da lógica pura das jogadas (sem rede nem Durable Object).
+import { beforeEach, describe, expect, it } from 'vitest';
+import * as L from '../src/logica';
+import { ErroJogo } from '../src/logica';
+import type { Ator, Mesa } from '../src/tipos';
+import { cartasDeExemplo, estadoEmJogo } from './fixtures';
+
+let m: Mesa;
+let ator: Ator; // Claude é o jogador 1
+const claude = () => m.estado.jogadores[1];
+const bielan = () => m.estado.jogadores[0];
+const uidNaMao = (nome: string) => claude().zonas.mao.find(x => L.nomeDe(m, x) === nome)!.uid;
+
+beforeEach(() => {
+  m = { estado: estadoEmJogo(), cartas: structuredClone(cartasDeExemplo) };
+  ator = L.criarAtor(m.estado);
+  // relógio fixo: 10:30 em São Paulo
+  L.relogio.agora = () => new Date('2026-12-08T13:30:00Z');
+  L.relogio.fuso = 'America/Sao_Paulo';
+});
+
+describe('quem e o Claude', () => {
+  it('acha o jogador com controle "ia" e da o autor do historico', () => {
+    expect(ator).toEqual({ ji: 1, autor: 'Claude (conector)' });
+  });
+  it('avisa quando ninguem e a IA', () => {
+    m.estado.jogadores[1].controle = 'humano';
+    expect(() => L.criarAtor(m.estado)).toThrow(/Nenhum jogador está marcado como Claude/);
+  });
+  it('recusa jogadas antes de a partida comecar', () => {
+    m.estado.fase = 'preparacao';
+    expect(() => L.exigirPartidaEmJogo(m.estado)).toThrow(ErroJogo);
+  });
+});
+
+describe('o que o Claude enxerga', () => {
+  it('mostra a propria mao e so a QUANTIDADE de cartas do oponente', () => {
+    const v = L.visaoParaIA(m, 1);
+    expect(v.voce.mao.map(c => c.nome)).toEqual(['Forest', 'Swamp', 'Lightning Bolt', 'Grizzly Bears', 'Delver of Secrets // Insectile Aberration']);
+    expect(v.oponente).toMatchObject({ nome: 'Bielan', cartasNaMao: 3, cartasNoGrimorio: 4 });
+    const texto = JSON.stringify(v.oponente);
+    // nem o nome nem o uid de cartas da mão/grimório do oponente aparecem
+    for (const x of [...bielan().zonas.mao, ...bielan().zonas.grimorio]) expect(texto).not.toContain(x.uid);
+    expect(texto).not.toContain('Sol Ring');
+  });
+  it('nao revela a ordem do proprio grimorio', () => {
+    const v = L.visaoParaIA(m, 1);
+    expect(v.voce.cartasNoGrimorio).toBe(6);
+    expect(v.voce).not.toHaveProperty('grimorio');
+  });
+  it('oponente com mao oculta: usa o contador, sem contar as cartas misturadas no grimorio', () => {
+    bielan().maoOculta = true; bielan().maoQtd = 7;
+    bielan().zonas.grimorio = [...bielan().zonas.grimorio, ...bielan().zonas.mao]; bielan().zonas.mao = [];
+    const v = L.visaoParaIA(m, 1);
+    expect(v.oponente.cartasNaMao).toBe(7);
+    expect(v.oponente.cartasNoGrimorio).toBe(0);
+  });
+  it('texto das cartas so vem quando pedido', () => {
+    expect(JSON.stringify(L.visaoParaIA(m, 1, false))).not.toContain('Texto de');
+    expect(JSON.stringify(L.visaoParaIA(m, 1, true))).toContain('Texto de Grizzly Bears');
+  });
+  it('mostra o comandante com o imposto a pagar', () => {
+    claude().zonas.comando[0].imposto = 2;
+    const v = L.visaoParaIA(m, 1);
+    expect(v.voce.zonaDeComando[0]).toMatchObject({ comandante: true, impostoAPagar: 4 });
+  });
+  it('ler_carta: cartas publicas do oponente sim, mao dele nao', () => {
+    const noCampo = bielan().zonas.mao[0];
+    bielan().zonas.campo.push(bielan().zonas.mao.splice(0, 1)[0]);
+    expect(L.lerCarta(m, 1, noCampo.uid)).toMatchObject({ nome: 'Sol Ring', dono: 'Bielan', zona: 'Campo de batalha' });
+    expect(() => L.lerCarta(m, 1, bielan().zonas.mao[0].uid)).toThrow(/oculta/);
+    expect(() => L.lerCarta(m, 1, bielan().zonas.grimorio[0].uid)).toThrow(/oculta/);
+    expect(() => L.lerCarta(m, 1, 'nao-existe')).toThrow(/Não achei/);
+  });
+});
+
+describe('comprar', () => {
+  it('passa cartas do topo do grimorio para a mao', () => {
+    const topo = claude().zonas.grimorio[0].uid;
+    const r = L.comprar(m, ator, 2);
+    expect(r.compradas).toHaveLength(2);
+    expect(claude().zonas.mao).toHaveLength(7);
+    expect(claude().zonas.mao.at(-2)!.uid).toBe(topo);
+    expect(claude().zonas.grimorio).toHaveLength(4);
+  });
+  it('avisa quando o grimorio acaba', () => {
+    const r = L.comprar(m, ator, 10);
+    expect(r.compradas).toHaveLength(6);
+    expect(r.aviso).toMatch(/faltaram 4/);
+  });
+  it('grava no historico com autor e horario', () => {
+    L.comprar(m, ator, 1);
+    expect(m.estado.log[0]).toBe('10:30 · T1 · Claude (conector): comprou 1 carta(s)');
+  });
+});
+
+describe('jogar_carta', () => {
+  it('terreno da mao para o campo', () => {
+    const uid = uidNaMao('Forest');
+    L.jogarCarta(m, ator, uid, 'campo');
+    expect(claude().zonas.campo.map(x => x.uid)).toContain(uid);
+    expect(claude().zonas.mao.map(x => x.uid)).not.toContain(uid);
+  });
+  it('magica para a pilha com alvo (uid vira o nome da carta alvo)', () => {
+    const alvo = bielan().zonas.mao[2]; // Grizzly Bears
+    bielan().zonas.campo.push(bielan().zonas.mao.splice(2, 1)[0]);
+    const uid = uidNaMao('Lightning Bolt');
+    const r = L.jogarCarta(m, ator, uid, 'pilha', alvo.uid);
+    expect(r).toMatch(/com alvo Grizzly Bears \(Bielan\)/);
+    expect(m.estado.pilha).toEqual([expect.objectContaining({ uid, dono: 1, alvo: 'Grizzly Bears (Bielan)' })]);
+    expect(L.visaoParaIA(m, 1).pilha).toEqual([{ uid, nome: 'Lightning Bolt', dono: 'Claude', alvo: 'Grizzly Bears (Bielan)' }]);
+    expect(m.estado.log[0]).toContain('— alvo: Grizzly Bears (Bielan)');
+  });
+  it('alvo em texto livre', () => {
+    L.jogarCarta(m, ator, uidNaMao('Lightning Bolt'), 'pilha', 'o jogador Bielan');
+    expect(m.estado.pilha![0].alvo).toBe('o jogador Bielan');
+  });
+  it('resolver: da pilha para o cemiterio do dono', () => {
+    const uid = uidNaMao('Lightning Bolt');
+    L.jogarCarta(m, ator, uid, 'pilha', 'x');
+    L.moverCarta(m, ator, uid, 'cemiterio');
+    expect(m.estado.pilha).toEqual([]);
+    expect(claude().zonas.cemiterio.map(x => x.uid)).toEqual([uid]);
+    expect(claude().zonas.cemiterio[0]).not.toHaveProperty('alvo');
+    expect(claude().zonas.cemiterio[0]).not.toHaveProperty('dono');
+  });
+  it('magica direto para o cemiterio', () => {
+    L.jogarCarta(m, ator, uidNaMao('Lightning Bolt'), 'cemiterio');
+    expect(claude().zonas.cemiterio).toHaveLength(1);
+  });
+  it('comandante: cada conjuracao aumenta o imposto em 2', () => {
+    const cmd = claude().zonas.comando[0].uid;
+    expect(L.jogarCarta(m, ator, cmd, 'campo')).toMatch(/pago agora: \+0; na próxima vez será \+2/);
+    L.moverCarta(m, ator, cmd, 'comando');
+    expect(L.jogarCarta(m, ator, cmd, 'pilha')).toMatch(/pago agora: \+2; na próxima vez será \+4/);
+    // sair da pilha para o campo não cobra imposto de novo
+    L.moverCarta(m, ator, cmd, 'campo');
+    expect(claude().zonas.campo[0].imposto).toBe(2);
+  });
+  it('recusa cartas que nao estao na sua mao', () => {
+    expect(() => L.jogarCarta(m, ator, bielan().zonas.mao[0].uid, 'campo')).toThrow(/só serve para cartas da sua mão/);
+    expect(() => L.jogarCarta(m, ator, claude().zonas.grimorio[0].uid, 'campo')).toThrow(/só serve/);
+  });
+});
+
+describe('mover_carta', () => {
+  it('suas cartas vao para qualquer zona; virada e marcadores zeram fora do campo', () => {
+    const uid = uidNaMao('Grizzly Bears');
+    L.jogarCarta(m, ator, uid, 'campo');
+    L.virar(m, ator, [uid], true); L.marcadores(m, ator, uid, '+1/+1', 2);
+    L.moverCarta(m, ator, uid, 'cemiterio');
+    expect(claude().zonas.cemiterio[0]).toMatchObject({ virada: false, cont: {} });
+  });
+  it('topo e fundo do grimorio', () => {
+    const uid = uidNaMao('Swamp');
+    L.moverCarta(m, ator, uid, 'topo');
+    expect(claude().zonas.grimorio[0].uid).toBe(uid);
+    const uid2 = uidNaMao('Forest');
+    L.moverCarta(m, ator, uid2, 'fundo');
+    expect(claude().zonas.grimorio.at(-1)!.uid).toBe(uid2);
+  });
+  it('cartas do oponente: so campo e pilha, e vao para as zonas do dono', () => {
+    const urso = bielan().zonas.mao[2];
+    expect(() => L.moverCarta(m, ator, urso.uid, 'cemiterio')).toThrow(/só pode mover as que estão no campo/);
+    bielan().zonas.campo.push(bielan().zonas.mao.splice(2, 1)[0]);
+    L.moverCarta(m, ator, urso.uid, 'cemiterio');
+    expect(bielan().zonas.cemiterio.map(x => x.uid)).toEqual([urso.uid]);
+  });
+  it('ficha que sai do campo desaparece', () => {
+    L.criarFicha(m, ator, 'Zumbi', '2/2', 'B', 1);
+    const f = claude().zonas.campo[0];
+    L.moverCarta(m, ator, f.uid, 'cemiterio');
+    expect(claude().zonas.campo).toHaveLength(0);
+    expect(claude().zonas.cemiterio).toHaveLength(0);
+  });
+  it('so o comandante vai para a zona de comando', () => {
+    expect(() => L.moverCarta(m, ator, uidNaMao('Swamp'), 'comando')).toThrow(/Só o comandante/);
+  });
+  it('erros: uid inexistente e mesma zona', () => {
+    expect(() => L.moverCarta(m, ator, 'xx', 'campo')).toThrow(/Não achei/);
+    expect(() => L.moverCarta(m, ator, uidNaMao('Swamp'), 'mao')).toThrow(/já está/);
+  });
+});
+
+describe('virar e desvirar', () => {
+  it('vira varias e desvira todas', () => {
+    L.jogarCarta(m, ator, uidNaMao('Forest'), 'campo'); L.jogarCarta(m, ator, uidNaMao('Swamp'), 'campo');
+    const uids = claude().zonas.campo.map(x => x.uid);
+    L.virar(m, ator, uids, true);
+    expect(claude().zonas.campo.every(x => x.virada)).toBe(true);
+    L.desvirarTudo(m, ator);
+    expect(claude().zonas.campo.some(x => x.virada)).toBe(false);
+  });
+  it('e tudo ou nada: um uid ruim nao vira os outros', () => {
+    L.jogarCarta(m, ator, uidNaMao('Forest'), 'campo');
+    const uid = claude().zonas.campo[0].uid;
+    expect(() => L.virar(m, ator, [uid, claude().zonas.mao[0].uid], true)).toThrow(/não está no campo/);
+    expect(claude().zonas.campo[0].virada).toBe(false);
+  });
+});
+
+describe('vida, veneno, comandante e marcadores', () => {
+  it('ajusta a vida e avisa derrota', () => {
+    expect(L.ajustarVida(m, ator, 'oponente', -5, 'Lightning Bolt')).toMatch(/Bielan: vida -5, agora 35/);
+    expect(bielan().vida).toBe(35);
+    expect(L.ajustarVida(m, ator, 'oponente', -40)).toMatch(/derrotado \(vida zerada\)/);
+    expect(() => L.ajustarVida(m, ator, 'eu', 0)).toThrow(/diferente de zero/);
+  });
+  it('veneno nao fica negativo; 10 e derrota', () => {
+    L.ajustarVeneno(m, ator, 'oponente', 3); L.ajustarVeneno(m, ator, 'oponente', -9);
+    expect(bielan().veneno).toBe(0);
+    expect(L.ajustarVeneno(m, ator, 'oponente', 10)).toMatch(/derrotado/);
+  });
+  it('dano de comandante soma no contador e tira vida (na mesma conta da mesa)', () => {
+    const cmd = claude().zonas.comando[0].uid;
+    L.danoComandante(m, ator, cmd, 'oponente', 7);
+    expect(bielan().danoCmd).toEqual({ '1:c-dina': 7 });
+    expect(bielan().vida).toBe(33);
+    expect(L.danoComandante(m, ator, cmd, 'oponente', 14)).toMatch(/21 no total.*derrotado \(21 de dano de comandante\)/);
+  });
+  it('dano de comandante: so comandante, e so em quem nao e o dono', () => {
+    expect(() => L.danoComandante(m, ator, uidNaMao('Swamp'), 'oponente', 1)).toThrow(/não é de um comandante/);
+    expect(() => L.danoComandante(m, ator, claude().zonas.comando[0].uid, 'eu', 1)).toThrow(/quem o recebe/);
+  });
+  it('marcadores: so no campo; +1/+1 pode ficar negativo, os outros param em 0', () => {
+    const uid = uidNaMao('Grizzly Bears');
+    expect(() => L.marcadores(m, ator, uid, '+1/+1', 1)).toThrow(/não está no campo/);
+    L.jogarCarta(m, ator, uid, 'campo');
+    L.marcadores(m, ator, uid, '+1/+1', -2);
+    expect(claude().zonas.campo[0].cont['+1/+1']).toBe(-2);
+    L.marcadores(m, ator, uid, 'Carga', -3);
+    expect(claude().zonas.campo[0].cont['Carga']).toBe(0);
+  });
+});
+
+describe('fichas, transformar, embaralhar, mulligan', () => {
+  it('cria fichas no campo, com cor valida', () => {
+    L.criarFicha(m, ator, 'Soldado', '1/1', 'W', 3);
+    expect(claude().zonas.campo).toHaveLength(3);
+    expect(claude().zonas.campo[0].ficha).toEqual({ nome: 'Soldado', pt: '1/1', cor: 'W' });
+    L.criarFicha(m, ator, 'Tesouro', '', 'XX', 1);
+    expect(claude().zonas.campo[3].ficha!.cor).toBe('C');
+    // uids únicos
+    expect(new Set(claude().zonas.campo.map(x => x.uid)).size).toBe(4);
+  });
+  it('transforma so carta de duas faces', () => {
+    const dupla = uidNaMao('Delver of Secrets // Insectile Aberration');
+    L.jogarCarta(m, ator, dupla, 'campo');
+    expect(L.transformar(m, ator, dupla)).toMatch(/face de trás/);
+    expect(claude().zonas.campo[0].verso).toBe(true);
+    const urso = uidNaMao('Grizzly Bears'); L.jogarCarta(m, ator, urso, 'campo');
+    expect(() => L.transformar(m, ator, urso)).toThrow(/não é uma carta de duas faces/);
+  });
+  it('embaralhar mantem as mesmas cartas', () => {
+    const antes = claude().zonas.grimorio.map(x => x.uid).sort();
+    L.embaralharGrimorio(m, ator);
+    expect(claude().zonas.grimorio.map(x => x.uid).sort()).toEqual(antes);
+  });
+  it('mulligan devolve a mao e compra 7 (com o grimorio que ha)', () => {
+    const total = claude().zonas.mao.length + claude().zonas.grimorio.length;
+    const r = L.mulligan(m, ator);
+    expect(claude().zonas.mao).toHaveLength(7);
+    expect(claude().zonas.mao.length + claude().zonas.grimorio.length).toBe(total);
+    expect(r.lembrete).toMatch(/fundo/);
+  });
+  it('buscar no grimorio e olhar o topo', () => {
+    expect(L.buscarNoGrimorio(m, 1, 'sol').cartas.map(c => c.nome)).toEqual(['Sol Ring']);
+    expect(L.buscarNoGrimorio(m, 1, 'creature').total).toBe(2);
+    expect(L.buscarNoGrimorio(m, 1, '').total).toBe(6);
+    expect(L.olharTopo(m, 1, 2).map(c => c.nome)).toEqual(['Swamp', 'Forest']);
+  });
+});
+
+describe('turno', () => {
+  it('passar_fase avanca uma etapa por vez e pode saltar', () => {
+    expect(L.passarFase(m, ator)).toMatch(/Desvirar/);
+    expect(L.passarFase(m, ator)).toMatch(/Manutenção/);
+    expect(L.passarFase(m, ator, 'principal2')).toMatch(/Fase principal 2/);
+    L.passarFase(m, ator);
+    expect(() => L.passarFase(m, ator)).toThrow(/passar_vez/);
+    expect(() => L.passarFase(m, ator, 'inexistente')).toThrow(/Etapa desconhecida/);
+  });
+  it('passar_vez so na sua vez; incrementa o turno quando volta ao jogador 0', () => {
+    expect(() => L.passarVez(m, ator)).toThrow(/Não é a sua vez/);
+    m.estado.vez = 1; m.estado.etapa = 'combate';
+    expect(L.passarVez(m, ator)).toMatch(/vez de Bielan \(turno 2\)/);
+    expect(m.estado).toMatchObject({ vez: 0, turno: 2 });
+    expect(m.estado.etapa).toBeUndefined();
+  });
+  it('mensagem vai para o painel e para o historico', () => {
+    L.mensagem(m, ator, '  Vou atacar com a Dina.  ');
+    expect(m.estado.mensagens).toEqual([{ autor: 'Claude', texto: 'Vou atacar com a Dina.', hora: '10:30', em: Date.parse('2026-12-08T13:30:00Z') }]);
+    expect(m.estado.log[0]).toBe('10:30 · T1 · Claude (conector): disse: Vou atacar com a Dina.');
+    expect(() => L.mensagem(m, ator, '   ')).toThrow(/vazia/);
+  });
+  it('guarda no maximo 40 mensagens e 200 linhas de historico', () => {
+    for (let i = 0; i < 60; i++) L.mensagem(m, ator, `m${i}`);
+    expect(m.estado.mensagens).toHaveLength(40);
+    expect(m.estado.mensagens!.at(-1)!.texto).toBe('m59');
+    for (let i = 0; i < 250; i++) L.embaralharGrimorio(m, ator);
+    expect(m.estado.log).toHaveLength(200);
+  });
+});
+
+describe('validacao do estado vindo da mesa', () => {
+  it('aceita um estado bom e recusa estados quebrados', () => {
+    expect(L.validarEstado(estadoEmJogo())).toBe('');
+    expect(L.validarEstado(null)).toBe('estado ausente');
+    expect(L.validarEstado({ ...estadoEmJogo(), versao: 2 })).toMatch(/versao/);
+    expect(L.validarEstado({ ...estadoEmJogo(), vez: 5 })).toMatch(/vez/);
+    const semZona = estadoEmJogo(); (semZona.jogadores[0].zonas as unknown as Record<string, unknown>).campo = null;
+    expect(L.validarEstado(semZona)).toMatch(/zona campo/);
+  });
+  it('filtra cartas malformadas', () => {
+    expect(L.filtrarCartas({ a: { nome: 'A' }, b: { x: 1 }, c: 5, d: null })).toEqual({ a: { id: 'a', nome: 'A' } });
+  });
+});

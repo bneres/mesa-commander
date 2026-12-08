@@ -144,6 +144,16 @@ header .turno b{color:var(--ouro);font-weight:600}
 .aviso-custo a,.modal a{color:var(--ouro)}
 .mau{color:var(--perigo)}
 
+/* Partida online e pilha */
+.online-ok{background:var(--painel);border:1px solid var(--linha);border-radius:10px;padding:8px 10px}
+.online-ok b{color:var(--ok)}
+.cx ol,.modal ol{margin:0;padding-left:20px;display:grid;gap:4px}
+.pilha-jogo .cartas{align-items:flex-start}
+.item-pilha{display:grid;gap:4px;justify-items:start;max-width:150px}
+.item-pilha .acoes button{flex:1 1 60px;min-height:30px;padding:2px 6px;font-size:12px}
+#avisoOnline{margin:8px max(2vw,10px)}
+code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
+
 @media(max-width:1000px){
   :root{--cw:70px}
   .jog{grid-template-columns:minmax(0,1fr) 92px}
@@ -167,9 +177,11 @@ header .turno b{color:var(--ouro);font-weight:600}
   <button data-a="desfazer" id="btDesfazer" class="min">Desfazer</button>
   <button data-a="historico" class="min">Histórico</button>
   <button data-a="configIA" class="min">IA</button>
+  <button data-a="online" id="btOnline" class="min" title="Partida online: o Claude joga pelo claude.ai">Online</button>
   <button data-a="arquivo" class="min">Salvar / carregar</button>
   <button data-a="novaPartida" class="min">Nova partida</button>
 </header>
+<div id="avisoOnline" class="aviso-custo escondido" role="status" aria-live="polite"></div>
 <main id="app"><p class="sutil" style="padding:16px">Carregando a mesa…</p></main>
 <div id="modal"></div>
 
@@ -183,6 +195,7 @@ header .turno b{color:var(--ouro);font-weight:600}
    3. Scryfall               7. Modais
    4. Leitura da decklist    8. Oponente por IA (API da Anthropic)
                              9. Eventos
+   10. Partida online (servidor MCP: o Claude joga pelo claude.ai)
    Cada jogador tem o campo "controle" ('humano' | 'ia'). A IA usa a chave da
    API da Anthropic de quem joga, guardada só no navegador dessa pessoa.
    ========================================================================== */
@@ -203,6 +216,10 @@ function embaralhar(a) {
   }
   return a;
 }
+// Etapas do turno: só informativas (a mesa não obriga a ordem). O Claude as avança pelo conector.
+const ETAPAS = [['desvirar', 'Desvirar'], ['manutencao', 'Manutenção'], ['compra', 'Compra'], ['principal1', 'Fase principal 1'],
+  ['combate', 'Combate'], ['principal2', 'Fase principal 2'], ['fim', 'Final do turno']];
+const nomeEtapa = id => ETAPAS.find(e => e[0] === id)?.[1] || '';
 const ZONAS = { campo: 'Campo de batalha', mao: 'Mão', cemiterio: 'Cemitério', exilio: 'Exílio', grimorio: 'Grimório', comando: 'Zona de comando' };
 
 /* ---------- 2. Estado e salvamento ---------- */
@@ -236,14 +253,18 @@ function lerArmazenado() {
   } catch (_) { /* navegador sem armazenamento: segue só na memória */ }
 }
 let tSalvar = null;
+function gravarLocal() {
+  try {
+    localStorage.setItem(CHAVE_ESTADO, JSON.stringify(estado));
+    localStorage.setItem(CHAVE_CACHE, JSON.stringify(cache));
+    salvarCfgSrv();
+  } catch (_) {}
+}
+// Salva neste aparelho e, com partida online, agenda o envio ao servidor
 function salvar() {
   clearTimeout(tSalvar);
-  tSalvar = setTimeout(() => {
-    try {
-      localStorage.setItem(CHAVE_ESTADO, JSON.stringify(estado));
-      localStorage.setItem(CHAVE_CACHE, JSON.stringify(cache));
-    } catch (_) {}
-  }, 250);
+  tSalvar = setTimeout(gravarLocal, 250);
+  agendarEnvio();
 }
 // Toda ação passa por aqui: guarda o passo para "Desfazer", aplica, salva e redesenha
 function agir(fn, textoLog) {
@@ -369,13 +390,22 @@ const ordenarPool = arr => arr.sort((a, b) => nomeDe(a).localeCompare(nomeDe(b))
 
 // Move uma carta entre zonas, cuidando de fichas, mão oculta e imposto de comandante
 function mover(ji, uid, destino, opc = {}) {
-  const jog = J(ji); const a = acharInst(jog, uid); if (!a) return;
-  const { inst, zona } = a;
-  jog.zonas[zona].splice(a.idx, 1);
+  const jog = J(ji); let inst, zona;
+  if (opc.daPilha) { // a carta está na pilha (estado.pilha), não numa zona do jogador
+    const i = (estado.pilha || []).findIndex(x => x.uid === uid); if (i < 0) return;
+    inst = estado.pilha.splice(i, 1)[0]; zona = 'pilha';
+  } else {
+    const a = acharInst(jog, uid); if (!a) return;
+    inst = a.inst; zona = a.zona;
+    jog.zonas[zona].splice(a.idx, 1);
+  }
+  delete inst.dono; delete inst.alvo; // campos que só valem enquanto a carta está na pilha
   if (inst.ficha && destino !== 'campo') { registrar(`${jog.nome}: ficha ${inst.ficha.nome} saiu do jogo`); return; }
-  if (destino !== 'campo') { inst.virada = false; inst.cont = {}; inst.verso = false; }
-  if (zona === 'comando' && destino === 'campo') inst.imposto = (inst.imposto || 0) + 1;
+  if (destino !== 'campo' && destino !== 'pilha') { inst.virada = false; inst.cont = {}; inst.verso = false; }
+  // conjurar o comandante (para o campo ou para a pilha) aumenta o imposto
+  if (zona === 'comando' && (destino === 'campo' || destino === 'pilha')) inst.imposto = (inst.imposto || 0) + 1;
   if (opc.daMao && jog.maoOculta && jog.maoQtd > 0) jog.maoQtd--;
+  if (destino === 'pilha') { (estado.pilha ||= []).push({ ...inst, dono: ji }); registrar(`${jog.nome}: ${nomeDe(inst)} → pilha`); return; }
   if (jog.maoOculta && ['mao', 'topo', 'fundo'].includes(destino)) {
     jog.zonas.grimorio.push(inst); ordenarPool(jog.zonas.grimorio);
     if (destino === 'mao') jog.maoQtd++;
@@ -410,6 +440,7 @@ function comecarPartida() {
     else { embaralhar(jog.zonas.grimorio); comprar(estado.jogadores.indexOf(jog), 7); }
   });
   estado.fase = 'jogo'; estado.turno = 1; estado.vez = 0; estado.log = [];
+  estado.pilha = []; estado.mensagens = []; delete estado.etapa;
   registrar('Partida começou: grimórios embaralhados e 7 cartas na mão de cada jogador');
 }
 
@@ -423,9 +454,11 @@ function derrotado(jog) {
 /* ---------- 6. Renderização ---------- */
 function render() {
   $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
+  atualizarStatusOnline();
   if (estado.fase === 'preparacao') { $('#turno').textContent = 'Preparando a partida'; renderPrep(); }
   else {
     $('#turno').innerHTML = `Turno <b>${estado.turno}</b> · vez de <b>${esc(J(estado.vez).nome)}</b>` +
+      (estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : '') +
       (ia.rodando ? ` · ${esc(J(ia.ji)?.nome || 'IA')} ${ia.pergunta ? 'espera sua resposta' : 'está pensando…'}` : '');
     renderMesa();
     const f = $('.painel-ia .feed'); if (f) f.scrollTop = f.scrollHeight;
@@ -457,9 +490,9 @@ function renderPrep() {
       <label>Nome <input data-campo="nome" data-j="${ji}" value="${esc(jog.nome)}" style="flex:1"></label>
       <label>Quem controla <select data-campo="controle" data-j="${ji}" style="flex:1">
         <option value="humano" ${jog.controle !== 'ia' ? 'selected' : ''}>Uma pessoa</option>
-        <option value="ia" ${jog.controle === 'ia' ? 'selected' : ''}>Claude (IA, com a sua chave da API)</option></select></label>
+        <option value="ia" ${jog.controle === 'ia' ? 'selected' : ''}>Claude (IA: pela chave da API ou pelo conector online)</option></select></label>
       ${jog.controle === 'ia'
-        ? `<span class="sutil">A IA joga sozinha com este deck e esconde a mão dela. ${cfgIA.chave ? 'Chave da API configurada.' : 'Configure a chave no botão IA, no topo.'}</span>`
+        ? `<span class="sutil">A IA joga sozinha com este deck e esconde a mão dela. ${cfgIA.chave ? 'Chave da API configurada.' : 'Para jogar sozinha, configure a chave no botão IA; para jogar pelo claude.ai, crie a partida online (abaixo).'}</span>`
         : `<label><input type="checkbox" data-campo="maoOculta" data-j="${ji}" ${jog.maoOculta ? 'checked' : ''}> Mão oculta (oponente que joga pela conversa)</label>`}
       <textarea data-campo="lista" data-j="${ji}" placeholder="Commander&#10;1 Dina, Soul Steeper&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;10 Swamp&#10;…">${esc(jog.lista)}</textarea>
       <div class="acoes"><button class="pri" data-a="carregar" data-j="${ji}">Carregar deck</button></div>
@@ -471,6 +504,7 @@ function renderPrep() {
   }).join('');
   const pronto = estado.jogadores.every(j => j.itens.length && j.comandantes.length);
   $('#app').innerHTML = `<div class="prep">${html}
+    <section class="cx" id="cartaoOnline" style="grid-column:1/-1"><h2>Partida online (opcional)</h2>${htmlOnline()}</section>
     <div class="rodape-prep">
       <button class="pri" data-a="comecar" ${pronto ? '' : 'disabled'}>Começar partida</button>
       <span class="sutil">As imagens vêm do Scryfall. Tudo fica salvo neste navegador e volta quando você abrir de novo.</span>
@@ -553,13 +587,27 @@ function htmlJogador(ji) {
     : !jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
 }
 
+// A pilha: mágicas e habilidades esperando para resolver (o Claude coloca as dele pelo conector)
+function htmlPilhaJogo() {
+  const itens = estado.pilha || [];
+  if (!itens.length) return '';
+  const botoes = [['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio'], ['mao', 'Mão']];
+  return `<section class="painel-ia pilha-jogo" aria-label="Pilha">
+    <div class="cab"><b>Pilha</b><span class="sutil">A mais recente está à direita. Para resolver, leve a carta ao destino.</span></div>
+    <div class="cartas">${itens.map(p => `<div class="item-pilha">
+      <div style="width:var(--cw)">${htmlCarta(p.dono, p, { estatica: true })}</div>
+      <span class="sutil">${esc(nomeDe(p))} · ${esc(J(p.dono)?.nome || '')}${p.alvo ? ' → ' + esc(p.alvo) : ''}</span>
+      <div class="acoes">${botoes.map(([d, r]) => `<button class="min" data-a="resolverPilha" data-u="${esc(p.uid)}" data-d="${d}">${r}</button>`).join('')}</div>
+    </div>`).join('')}</div></section>`;
+}
+
 function renderMesa() {
   // Oponentes em cima, o jogador 1 (você) embaixo, como numa mesa real
   const ordem = estado.jogadores.map((_, i) => i).slice(1).concat(0);
   const blocos = ordem.map(htmlJogador);
-  blocos.splice(blocos.length - 1, 0, htmlPainelIA());
+  blocos.splice(blocos.length - 1, 0, htmlPainelIA(), htmlPilhaJogo());
   $('#app').innerHTML = `<div class="mesa-jogo">${blocos.join('')}
-    <div class="acoes" style="justify-content:center"><button class="pri" data-a="passar" style="flex:0 1 260px">Passar a vez</button></div></div>`;
+    <div class="acoes" style="justify-content:center"><button data-a="fase" style="flex:0 1 200px">Próxima etapa</button><button class="pri" data-a="passar" style="flex:0 1 260px">Passar a vez</button></div></div>`;
 }
 
 /* ---------- 7. Modais ---------- */
@@ -570,10 +618,10 @@ const btFechar = '<button class="min" data-a="fechar" aria-label="Fechar">Fechar
 function modalCarta(ji, uid) {
   const jog = J(ji); const a = acharInst(jog, uid); if (!a) return fecharModal();
   const { inst, zona } = a; const c = cartaDe(inst);
-  const destinos = ['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo'].filter(d => d !== zona);
+  const destinos = ['campo', 'pilha', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo'].filter(d => d !== zona);
   const ehCmd = !inst.ficha && jog.comandantes.includes(inst.carta);
   if (ehCmd && zona !== 'comando') destinos.unshift('comando');
-  const rot = { campo: zona === 'comando' ? 'Conjurar (campo)' : 'Campo', mao: 'Mão', cemiterio: 'Cemitério', exilio: 'Exílio', topo: 'Topo do grimório', fundo: 'Fundo do grimório', comando: 'Zona de comando' };
+  const rot = { campo: zona === 'comando' ? 'Conjurar (campo)' : 'Campo', mao: 'Mão', cemiterio: 'Cemitério', exilio: 'Exílio', topo: 'Topo do grimório', fundo: 'Fundo do grimório', comando: 'Zona de comando', pilha: 'Pilha (mágica)' };
   const contadores = ['+1/+1', 'Lealdade', 'Carga', 'Outro'].map(k => `<div class="linha"><span>${k}</span><span class="cnt">
     <button data-a="cont" data-j="${ji}" data-u="${uid}" data-k="${k}" data-d="-1">−</button><span class="num">${inst.cont?.[k] || 0}</span>
     <button data-a="cont" data-j="${ji}" data-u="${uid}" data-k="${k}" data-d="1">+</button></span></div>`).join('');
@@ -807,7 +855,7 @@ function acharEmQualquer(uid) {
   return null;
 }
 const listaParaIA = arr => arr.map(x => `${x.uid}: ${nomeDe(x)}${cartaDe(x)?.tipo ? ' — ' + cartaDe(x).tipo : ''}`).join('\n') || '(nada)';
-function passarVez() { estado.vez = (estado.vez + 1) % estado.jogadores.length; if (estado.vez === 0) estado.turno++; }
+function passarVez() { estado.vez = (estado.vez + 1) % estado.jogadores.length; if (estado.vez === 0) estado.turno++; delete estado.etapa; }
 
 // Aplica uma ação pedida pela IA. Toda mudança passa por agir(), então "Desfazer" funciona passo a passo.
 async function executarFerramenta(ji, nome, ent) {
@@ -1024,10 +1072,14 @@ function pararIA() {
 function htmlPainelIA() {
   const ji = idxIA(); if (ji < 0) return '';
   const jog = J(ji);
-  const feed = ia.feed.slice(-30).map(f => `<div class="fala ${f.tipo}">${f.tipo === 'humano' ? 'Você: ' : ''}${esc(f.texto)}</div>`).join('')
+  // mensagens que o Claude escreveu pelo conector (ficam no estado, então aparecem em todos os aparelhos)
+  const doConector = (estado.mensagens || []).slice(-15).map(m => ({ tipo: 'fala', texto: `${m.hora} · ${m.autor}: ${m.texto}` }));
+  const feed = [...doConector, ...ia.feed].slice(-30).map(f => `<div class="fala ${f.tipo}">${f.tipo === 'humano' ? 'Você: ' : ''}${esc(f.texto)}</div>`).join('')
     || `<div class="sutil">${esc(jog.nome)} ainda não jogou nesta sessão.</div>`;
   let corpo;
-  if (!cfgIA.chave) corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar sozinha, cole a sua chave da API da Anthropic.</p>
+  if (!cfgIA.chave && sync.ativo) corpo = `<p class="sutil">${esc(jog.nome)} joga pelo conector no claude.ai: abra a conversa em que o conector está ligado e diga “sua vez” (ou conte o que você fez). As jogadas e as mensagens dele aparecem aqui na hora.</p>
+    <div class="acoes"><button data-a="online">Endereço do conector</button><button data-a="configIA">Usar chave da API</button></div>`;
+  else if (!cfgIA.chave) corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar sozinha, cole a sua chave da API da Anthropic.</p>
     <div class="acoes"><button class="pri" data-a="configIA">Configurar a IA</button></div>`;
   else if (ia.pergunta) corpo = `<div class="pergunta"><b>${esc(jog.nome)} pergunta:</b> ${esc(ia.pergunta.texto)}</div>
     <textarea id="respIA" rows="2" placeholder="Sua resposta (Enter envia)">${esc(ia.rascunho)}</textarea>
@@ -1057,6 +1109,261 @@ function modalConfigIA(aviso = '') {
     <p class="sutil">A chave fica guardada só neste navegador. Ela não entra no código da partida, no histórico nem no repositório. Num computador de outra pessoa, toque em "Esquecer chave" ao terminar.</p>
     <div class="acoes"><button class="pri" data-a="salvarIA">Salvar</button>${cfgIA.chave ? '<button data-a="esquecerChave">Esquecer chave</button>' : ''}</div>`);
 }
+
+/* ---------- 10. Partida online (servidor MCP na Cloudflare) ---------- */
+// A partida continua salva neste aparelho. Com servidor configurado, ela também é enviada ao
+// Worker, que a guarda num Durable Object: é daí que o Claude (conector do claude.ai) lê e joga.
+// O endereço do servidor e o segredo ficam só aqui, numa entrada própria do localStorage:
+// não entram no estado da partida nem no código copiado em "Salvar / carregar".
+const CHAVE_SERVIDOR = 'mesaCommander.servidor.v1';
+const SEGREDO_OK = /^[A-Za-z0-9_-]{32,128}$/;
+// revisao = última versão do servidor que esta mesa conhece; sujo = há mudança local ainda não enviada
+let cfgSrv = { url: '', segredo: '', revisao: 0, sujo: false };
+const sync = { ativo: false, enviando: false, status: 'desligado', es: null, poll: null, tEnvio: null, tRetry: null, erros: 0, enviadas: new Set(), tAviso: null };
+
+function lerCfgSrv() {
+  try { const c = JSON.parse(localStorage.getItem(CHAVE_SERVIDOR) || 'null'); if (c) cfgSrv = { ...cfgSrv, ...c }; } catch (_) {}
+}
+function salvarCfgSrv() { try { localStorage.setItem(CHAVE_SERVIDOR, JSON.stringify(cfgSrv)); } catch (_) {} }
+
+// Aceita "meu-worker.workers.dev" ou o endereço completo; devolve só a origem (https, ou http no próprio computador)
+function normalizarUrl(txt) {
+  let t = String(txt || '').trim();
+  if (!t) return '';
+  if (!/^https?:\/\//i.test(t)) t = 'https://' + t;
+  try {
+    const u = new URL(t);
+    const local = ['localhost', '127.0.0.1'].includes(u.hostname);
+    return u.protocol === 'https:' || local ? u.origin : '';
+  } catch (_) { return ''; }
+}
+// Segredo da partida: 32 bytes aleatórios do navegador (256 bits), em texto seguro para endereço
+function novoSegredo() {
+  const b = new Uint8Array(32); crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const urlApi = caminho => `${cfgSrv.url}/api/${cfgSrv.segredo}/${caminho}`;
+const enderecoConector = () => `${cfgSrv.url}/mcp/${cfgSrv.segredo}`;
+// Aceita o endereço do conector (https://…/mcp/<segredo>) ou só o segredo
+function lerEndereco(txt) {
+  const t = String(txt || '').trim();
+  const m = t.match(/^(https?:\/\/[^\s/]+)?.*?\/(?:mcp|api)\/([A-Za-z0-9_-]{32,128})/i);
+  if (m) return { url: m[1] ? normalizarUrl(m[1]) : '', segredo: m[2] };
+  return SEGREDO_OK.test(t) ? { url: '', segredo: t } : null;
+}
+const pedir = (caminho, init = {}) => fetch(urlApi(caminho), { ...init, signal: AbortSignal.timeout(15000) });
+
+const TEXTOS_STATUS = {
+  desligado: 'Desligado', sincronizando: 'Sincronizando…', conectado: 'Conectado: a mesa e o Claude veem a mesma partida.',
+  offline: 'Sem conexão com o servidor. A partida continua salva neste aparelho e a mesa tenta de novo sozinha.'
+};
+function definirStatus(s) { sync.status = s; atualizarStatusOnline(); }
+function atualizarStatusOnline() {
+  const bt = $('#btOnline');
+  if (bt) {
+    bt.textContent = { desligado: 'Online', sincronizando: 'Online …', conectado: 'Online ✓', offline: 'Online ✗' }[sync.status] || 'Online';
+    bt.title = TEXTOS_STATUS[sync.status] || '';
+  }
+  const el = $('#statusOnline'); if (el) el.textContent = TEXTOS_STATUS[sync.status] || '';
+}
+function mostrarAviso(texto) {
+  const el = $('#avisoOnline'); if (!el) return;
+  el.textContent = texto; el.classList.remove('escondido');
+  clearTimeout(sync.tAviso); sync.tAviso = setTimeout(() => el.classList.add('escondido'), 9000);
+}
+function erroOnline(texto) {
+  const el = $('#erroOnline');
+  if (el) el.textContent = texto; else mostrarAviso(texto);
+}
+
+// Troca a partida local pela do servidor. O estado anterior vai para o "Desfazer",
+// então a jogada do Claude também pode ser desfeita.
+function aplicarRemoto(novo, revisao, cartas) {
+  pilhaDesfazer.push(JSON.stringify(estado)); if (pilhaDesfazer.length > 40) pilhaDesfazer.shift();
+  if (cartas) for (const [id, c] of Object.entries(cartas)) {
+    cache.cartas[id] = c; cache.nomes[norm(c.nome)] = id;
+    if (c.nome.includes(' // ')) cache.nomes[norm(c.nome.split(' // ')[0])] ??= id;
+    sync.enviadas.add(id);
+  }
+  estado = novo; cfgSrv.revisao = revisao; cfgSrv.sujo = false;
+  gravarLocal(); render();
+}
+// Cartas que a partida usa (zonas, pilha, comandantes e listas dos decks) e o servidor ainda não recebeu.
+// O cache inteiro do navegador (todos os decks já carregados) não vai: só o que esta partida precisa.
+function cartasDoEstado() {
+  const ids = new Set();
+  for (const j of estado.jogadores) {
+    j.comandantes.forEach(id => ids.add(id));
+    j.itens.forEach(it => { const id = idPorNome(it.nome); if (id) ids.add(id); });
+    Object.values(j.zonas).forEach(z => z.forEach(x => x.carta && ids.add(x.carta)));
+  }
+  (estado.pilha || []).forEach(x => x.carta && ids.add(x.carta));
+  return [...ids].filter(id => cache.cartas[id] && !sync.enviadas.has(id));
+}
+const faltamCartas = e => e.jogadores.some(j => Object.values(j.zonas).some(z => z.some(x => x.carta && !cache.cartas[x.carta])));
+
+function agendarEnvio() {
+  if (!sync.ativo) return;
+  cfgSrv.sujo = true;
+  clearTimeout(sync.tEnvio); sync.tEnvio = setTimeout(enviar, 350);
+}
+
+// Envia a partida ao servidor dizendo qual revisão conhecemos. Se o Claude (ou outro aparelho)
+// gravou antes, o servidor recusa (409) e devolve o estado mais novo: nada é sobrescrito.
+async function enviar() {
+  if (!sync.ativo || sync.enviando || !cfgSrv.sujo) return false;
+  sync.enviando = true; cfgSrv.sujo = false;
+  const novas = {};
+  for (const id of cartasDoEstado()) novas[id] = cache.cartas[id];
+  let ok = false;
+  try {
+    const r = await pedir('estado', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base: cfgSrv.revisao, estado, cartas: novas, autor: 'mesa' }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) {
+      cfgSrv.revisao = d.revisao; ok = true;
+      Object.keys(novas).forEach(id => sync.enviadas.add(id));
+      definirStatus('conectado');
+    } else if (r.status === 409 && d.estado) {
+      aplicarRemoto(d.estado, d.revisao, null);
+      mostrarAviso('O Claude (ou outro aparelho) jogou ao mesmo tempo. A mesa foi atualizada com a jogada dele; refaça a sua ação se precisar. “Desfazer” volta ao que você tinha.');
+      definirStatus('conectado');
+    } else if (r.status === 409) { // o servidor não tem mais a partida (apagada): recria
+      cfgSrv.revisao = 0; cfgSrv.sujo = true;
+    } else throw new Error(d.erro || 'http ' + r.status);
+  } catch (_) {
+    cfgSrv.sujo = true; definirStatus('offline');
+    clearTimeout(sync.tRetry); sync.tRetry = setTimeout(() => (cfgSrv.sujo ? enviar() : puxar()), 5000);
+  }
+  sync.enviando = false;
+  salvarCfgSrv();
+  if (cfgSrv.sujo && sync.status !== 'offline') { clearTimeout(sync.tEnvio); sync.tEnvio = setTimeout(enviar, 200); }
+  return ok;
+}
+
+// Busca o estado do servidor se ele mudou. Não faz nada enquanto há mudança local por enviar
+// (o envio resolve o conflito sozinho).
+async function puxar() {
+  if (!sync.ativo || sync.enviando || cfgSrv.sujo) return;
+  try {
+    const r = await pedir(`estado?desde=${cfgSrv.revisao}`);
+    if (r.status === 404) { cfgSrv.revisao = 0; agendarEnvio(); return; } // partida apagada no servidor: recria
+    const d = await r.json();
+    if (!r.ok) throw new Error();
+    if (d.igual) { if (sync.status !== 'conectado') definirStatus('conectado'); return; }
+    let cartas = null;
+    if (faltamCartas(d.estado)) { // outro aparelho carregou decks que este ainda não conhece
+      const r2 = await pedir('estado?cache=1'); const d2 = await r2.json();
+      if (r2.ok) cartas = d2.cartas;
+    }
+    aplicarRemoto(d.estado, d.revisao, cartas);
+    definirStatus('conectado');
+  } catch (_) { definirStatus('offline'); }
+}
+
+// Avisos em tempo real (SSE). Se o navegador ou a rede não aguentarem, cai para consulta a cada 2 s.
+function pararCanais() {
+  sync.es?.close(); sync.es = null;
+  clearInterval(sync.poll); sync.poll = null;
+}
+function iniciarCanais() {
+  pararCanais();
+  if (!sync.ativo || document.hidden) return; // aba escondida não gasta o plano grátis
+  const consultar = () => { sync.poll = setInterval(puxar, 2000); };
+  if (typeof EventSource !== 'function') return consultar();
+  const es = new EventSource(urlApi('eventos'));
+  sync.es = es; sync.erros = 0;
+  es.addEventListener('estado', ev => {
+    sync.erros = 0;
+    let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
+    if (d.revisao !== cfgSrv.revisao) puxar();
+    else if (sync.status !== 'conectado') definirStatus('conectado');
+  });
+  es.onerror = () => { if (++sync.erros >= 3 || es.readyState === 2) { pararCanais(); consultar(); } };
+}
+document.addEventListener('visibilitychange', () => {
+  if (!sync.ativo) return;
+  if (document.hidden) pararCanais(); else { iniciarCanais(); cfgSrv.sujo ? enviar() : puxar(); }
+});
+
+function desligarOnline() {
+  pararCanais(); clearTimeout(sync.tEnvio); clearTimeout(sync.tRetry);
+  sync.ativo = false; sync.enviadas = new Set();
+  cfgSrv.segredo = ''; cfgSrv.revisao = 0; cfgSrv.sujo = false;
+  salvarCfgSrv(); definirStatus('desligado');
+}
+
+async function criarOnline() {
+  const url = normalizarUrl($('#srvUrl')?.value ?? cfgSrv.url);
+  if (!url) return erroOnline('Cole o endereço do servidor (algo como https://mesa-commander.seunome.workers.dev).');
+  erroOnline(''); definirStatus('sincronizando');
+  try { if (!(await fetch(url + '/saude', { signal: AbortSignal.timeout(10000) })).ok) throw 0; }
+  catch (_) { definirStatus('desligado'); return erroOnline('Não consegui falar com o servidor nesse endereço. Confira o endereço e a internet.'); }
+  cfgSrv = { url, segredo: novoSegredo(), revisao: 0, sujo: true };
+  sync.ativo = true; sync.enviadas = new Set(); salvarCfgSrv();
+  if (!(await enviar())) { desligarOnline(); return erroOnline('O servidor respondeu, mas não aceitou a partida. Veja se o endereço é do Worker da Mesa Commander.'); }
+  iniciarCanais(); render();
+  if (estado.fase !== 'preparacao') modalOnline();
+}
+
+let entrando = null;
+async function entrarOnline() {
+  const lido = lerEndereco($('#srvEntrar')?.value);
+  const url = lido?.url || normalizarUrl($('#srvUrl')?.value || cfgSrv.url);
+  if (!lido || !url) return erroOnline('Cole o endereço do conector completo (https://…/mcp/…). Se colar só o segredo, preencha antes o servidor da partida.');
+  erroOnline('');
+  let r, d;
+  try {
+    r = await fetch(`${url}/api/${lido.segredo}/estado?cache=1`, { signal: AbortSignal.timeout(15000) });
+    d = await r.json();
+  } catch (_) { return erroOnline('Não consegui falar com o servidor. Confira o endereço e a internet.'); }
+  if (r.status === 404 && d.vazia) { // segredo novo: esta mesa passa a ser a dona dessa partida
+    cfgSrv = { url, segredo: lido.segredo, revisao: 0, sujo: true };
+    sync.ativo = true; sync.enviadas = new Set(); salvarCfgSrv();
+    if (await enviar()) { iniciarCanais(); render(); }
+    return;
+  }
+  if (!r.ok || !d.estado) return erroOnline('Não achei uma partida nesse endereço.');
+  entrando = { url, segredo: lido.segredo, d };
+  modalConfirmar('Entrar nesta partida online? Ela substitui a partida deste aparelho.', 'confirmarEntrar');
+}
+function confirmarEntrar() {
+  if (!entrando) return;
+  const { url, segredo, d } = entrando; entrando = null;
+  cfgSrv = { url, segredo, revisao: d.revisao, sujo: false };
+  sync.ativo = true; sync.enviadas = new Set(Object.keys(d.cartas || {}));
+  aplicarRemoto(d.estado, d.revisao, d.cartas);
+  iniciarCanais(); definirStatus('conectado'); fecharModal();
+  if (estado.fase !== 'preparacao') modalOnline();
+}
+
+// Texto da área "Partida online" (usada na preparação e na janela do cabeçalho)
+function htmlOnline() {
+  if (!sync.ativo) return `
+    <p class="sutil">Com a partida online, o Claude joga pelo claude.ai (como conector) e a mesa se atualiza sozinha, em qualquer aparelho. Sem servidor, a mesa continua funcionando só neste aparelho, como sempre. Passo a passo para criar o servidor grátis: <code>servidor/README.md</code>.</p>
+    <p class="sutil">Antes de começar a partida, escolha “Claude (IA…)” em “Quem controla” no jogador que o Claude vai controlar.</p>
+    <label class="sutil">Servidor da partida (endereço do seu Worker)
+      <input id="srvUrl" value="${esc(cfgSrv.url)}" placeholder="https://mesa-commander.seunome.workers.dev" autocomplete="off" spellcheck="false" style="width:100%"></label>
+    <div class="acoes"><button class="pri" data-a="criarOnline">Criar partida online</button></div>
+    <div class="grupo"><span class="t">Já criou a partida em outro aparelho? Cole o endereço do conector para entrar nela aqui.</span>
+      <input id="srvEntrar" placeholder="https://…/mcp/…" autocomplete="off" spellcheck="false" style="width:100%">
+      <div class="acoes"><button data-a="entrarOnline">Entrar na partida</button></div></div>
+    <p class="mau" id="erroOnline"></p>`;
+  return `
+    <div class="online-ok"><b>Partida online ativa</b> · <span id="statusOnline">${esc(TEXTOS_STATUS[sync.status] || '')}</span></div>
+    <label class="sutil">Endereço do conector: cole no claude.ai
+      <input id="endConector" readonly value="${esc(enderecoConector())}" style="width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px"></label>
+    <div class="acoes"><button class="pri" data-a="copiarConector">Copiar endereço</button></div>
+    <ol class="sutil">
+      <li>No claude.ai, abra Configurações → Conectores → Adicionar conector personalizado.</li>
+      <li>Dê um nome (por exemplo, Mesa Commander), cole o endereço acima e confirme.</li>
+      <li>Numa conversa, ative o conector e escreva: “Vamos jogar Magic na mesa. Você é o Claude: comece com ver_mesa.”</li>
+    </ol>
+    <p class="aviso-custo">Quem tiver este endereço pode ler e mexer na partida. Não compartilhe. Para abrir a mesma partida em outro aparelho, use “Entrar na partida” lá com este mesmo endereço.</p>
+    <div class="acoes"><button data-a="desconectarOnline">Desconectar</button><button data-a="apagarOnline">Apagar do servidor</button></div>
+    <p class="mau" id="erroOnline"></p>`;
+}
+function modalOnline() { abrirModal(`<h3><span>Partida online</span>${btFechar}</h3>${htmlOnline()}`); }
 
 /* ---------- 9. Eventos ---------- */
 async function carregarDeck(ji) {
@@ -1155,6 +1462,25 @@ const acoes = {
     falaIA(t, 'humano'); p.res(t);
   },
   pararIA: () => pararIA(),
+  // Pilha e etapas do turno
+  resolverPilha: d => { const dono = (estado.pilha || []).find(x => x.uid === d.u)?.dono; if (dono !== undefined) agir(() => mover(dono, d.u, d.d, { daPilha: true })); },
+  fase: () => {
+    const prox = ETAPAS[Math.min(ETAPAS.length - 1, ETAPAS.findIndex(e => e[0] === estado.etapa) + 1)];
+    agir(() => { estado.etapa = prox[0]; }, `Etapa: ${prox[1]}`);
+  },
+  // Partida online
+  online: () => { if (estado.fase === 'preparacao') $('#cartaoOnline')?.scrollIntoView({ block: 'center' }); else modalOnline(); },
+  criarOnline, entrarOnline, confirmarEntrar,
+  copiarConector: () => {
+    const t = $('#endConector'); t.select();
+    navigator.clipboard?.writeText(t.value).then(() => erroOnline('Endereço copiado.')).catch(() => erroOnline('Selecionei o endereço: copie com Ctrl+C.'));
+  },
+  desconectarOnline: () => { desligarOnline(); if ($('#modal .modal')) modalOnline(); render(); },
+  apagarOnline: () => modalConfirmar('Apagar a partida do servidor? O Claude não poderá mais jogar nela. A partida continua salva neste aparelho.', 'confirmarApagarOnline'),
+  confirmarApagarOnline: async () => {
+    try { await pedir('', { method: 'DELETE' }); } catch (_) { /* sem rede: apaga só a ligação */ }
+    desligarOnline(); modalOnline(); render();
+  },
   fechar: fecharModal,
   fecharFundo: (d, el, ev) => { if (ev.target === el) fecharModal(); }
 };
@@ -1169,6 +1495,7 @@ document.addEventListener('click', ev => {
 document.addEventListener('input', ev => {
   const el = ev.target;
   if (el.id === 'msgIA' || el.id === 'respIA') { ia.rascunho = el.value; return; }
+  if (el.id === 'srvUrl') { cfgSrv.url = el.value.trim(); salvarCfgSrv(); return; }
   const campo = el.dataset?.campo; if (!campo) return;
   const jog = J(+el.dataset.j);
   if (campo === 'nome') jog.nome = el.value;
@@ -1201,7 +1528,15 @@ document.addEventListener('keydown', ev => {
 
 lerArmazenado();
 lerCfgIA();
+lerCfgSrv();
 render();
+// Se a partida online estava ligada, retoma: envia o que ficou pendente ou busca o que o Claude jogou
+if (cfgSrv.url && SEGREDO_OK.test(cfgSrv.segredo)) {
+  sync.ativo = true; definirStatus('sincronizando');
+  sync.enviadas = new Set(); // reenvia o cache uma vez (o servidor ignora o que já tem)
+  iniciarCanais();
+  if (cfgSrv.sujo) enviar(); else puxar();
+}
 }
 </script>
 </body>

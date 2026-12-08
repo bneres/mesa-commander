@@ -1,0 +1,99 @@
+// Tipos do estado da partida. O formato é o mesmo que a mesa (mesa-commander.html)
+// já guarda no localStorage; campos novos (etapa, pilha, mensagens) são opcionais,
+// então uma mesa antiga continua lendo o estado sem problema.
+
+export type ZonaNome = 'grimorio' | 'mao' | 'campo' | 'cemiterio' | 'exilio' | 'comando';
+
+export interface Ficha {
+  nome: string;
+  pt: string;
+  cor: string;
+}
+
+// Uma carta (ou ficha) em alguma zona.
+export interface Inst {
+  uid: string;
+  carta: string | null; // id do Scryfall; null nas fichas
+  ficha?: Ficha;
+  virada: boolean;
+  cont: Record<string, number>; // marcadores
+  verso?: boolean; // face de trás de carta de duas faces
+  imposto?: number; // vezes que o comandante foi conjurado
+}
+
+// Carta que está na pilha (esperando para resolver).
+export interface ItemPilha extends Inst {
+  dono: number; // índice do jogador dono da carta
+  alvo?: string; // texto do alvo, se houver
+}
+
+export interface Jogador {
+  id: string;
+  nome: string;
+  maoOculta: boolean;
+  controle: 'humano' | 'ia';
+  lista: string;
+  itens: unknown[];
+  comandantes: string[];
+  naoEncontradas: string[];
+  vida: number;
+  veneno: number;
+  danoCmd: Record<string, number>; // "indiceDoDono:idDaCarta" -> dano recebido
+  maoQtd: number;
+  zonas: Record<ZonaNome, Inst[]>;
+}
+
+export interface Mensagem {
+  autor: string;
+  texto: string;
+  hora: string; // HH:MM no fuso da partida
+  em: number; // milissegundos desde 1970
+}
+
+export interface Estado {
+  versao: 1;
+  fase: 'preparacao' | 'jogo';
+  turno: number;
+  vez: number;
+  log: string[];
+  jogadores: Jogador[];
+  etapa?: string | null; // etapa do turno (ver ETAPAS em logica.ts)
+  pilha?: ItemPilha[];
+  mensagens?: Mensagem[];
+}
+
+// Dados de uma carta do Scryfall, no formato enxuto da mesa.
+export interface CartaInfo {
+  id: string;
+  nome: string;
+  tipo: string;
+  custo: string;
+  texto: string;
+  pt: string;
+  img?: string;
+  imgP?: string;
+  imgVerso?: string;
+  lendaria?: boolean;
+  podeComandar?: boolean;
+  link?: string;
+}
+
+export type Cartas = Record<string, CartaInfo>;
+
+// O que as jogadas enxergam e alteram.
+export interface Mesa {
+  estado: Estado;
+  cartas: Cartas;
+}
+
+// Quem está agindo (o jogador controlado pelo Claude).
+export interface Ator {
+  ji: number; // índice do jogador
+  autor: string; // texto que vai no histórico, ex.: "Claude (conector)"
+}
+
+export interface Env {
+  PARTIDA: DurableObjectNamespace;
+  FUSO?: string;
+  ORIGEM_PERMITIDA?: string;
+}

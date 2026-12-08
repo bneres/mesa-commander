@@ -40,6 +40,14 @@ A chave fica só no navegador onde você colou (localStorage, numa entrada separ
 - A IA não toma o controle de permanentes do oponente (efeitos de roubar criatura precisam ser feitos à mão).
 - A mão da IA aparece só com o verso, mas os botões da mesa continuam funcionando no lado dela: não olhe o grimório dela.
 
+## Jogar contra o Claude pelo claude.ai (conector MCP)
+
+Em vez da chave da API, o Claude pode jogar pela sua assinatura do claude.ai, como um conector personalizado. Para isso você publica o servidor da pasta [`servidor/`](servidor/) na Cloudflare (plano grátis) e cria a partida online na própria mesa: no cartão **Partida online** da preparação (ou no botão **Online** do topo), cole o endereço do seu servidor e toque em **Criar partida online**. A mesa mostra o endereço do conector para colar no claude.ai.
+
+Com a partida online, a mesa se atualiza sozinha quando o Claude joga, em qualquer aparelho, e mostra a pilha, a etapa do turno e as mensagens dele no painel. Sem servidor configurado, tudo continua funcionando só neste aparelho, como antes. O passo a passo completo (conta na Cloudflare, `npm install`, `npx wrangler login`, `npx wrangler deploy` e como adicionar o conector) está em [`servidor/README.md`](servidor/README.md).
+
+O endereço do servidor e o segredo da partida ficam só no navegador, separados da partida: não vão no código de **Salvar / carregar**.
+
 ## Salvar a partida
 
 A partida fica salva no próprio navegador (localStorage). Para continuar em outro aparelho, use o código da partida: copie num aparelho e cole no outro. A chave da IA não vai junto; cole a chave no outro aparelho também.
@@ -48,3 +56,4 @@ A partida fica salva no próprio navegador (localStorage). Para continuar em out
 
 - `mesa-commander.html`: a mesa completa.
 - `index.html`: redireciona para a mesa, para abrir pela raiz do site no GitHub Pages.
+- `servidor/`: servidor MCP remoto (Cloudflare Worker + Durable Object) para o Claude jogar pelo claude.ai.

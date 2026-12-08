@@ -1,0 +1,254 @@
+// Testes das ferramentas MCP, usando o cliente MCP oficial contra o Worker (workerd + Durable Object).
+import { SELF } from 'cloudflare:test';
+import { describe, expect, it } from 'vitest';
+import { chamar, conectar, criarPartida, lerEstado, BASE } from './ajuda';
+import { estadoEmJogo, segredoDeExemplo } from './fixtures';
+
+// Cada teste usa a sua própria partida (segredo diferente).
+async function novaPartida(nome: string, estado = estadoEmJogo()) {
+  const segredo = segredoDeExemplo(nome);
+  await criarPartida(segredo, estado);
+  return { segredo, cliente: await conectar(segredo) };
+}
+const estadoAtual = async (segredo: string) => (await lerEstado(segredo)).corpo;
+const uidDaMao = (e: any, nome: string, cartas: Record<string, string>) =>
+  e.jogadores[1].zonas.mao.find((x: any) => cartas[x.carta] === nome).uid as string;
+const nomes: Record<string, string> = { 'c-floresta': 'Forest', 'c-pantano': 'Swamp', 'c-raio': 'Lightning Bolt', 'c-urso': 'Grizzly Bears', 'c-sol': 'Sol Ring', 'c-dupla': 'Delver of Secrets // Insectile Aberration' };
+
+describe('protocolo MCP', () => {
+  it('apresenta o servidor, as instrucoes em portugues e todas as ferramentas pedidas', async () => {
+    const { cliente } = await novaPartida('protocolo');
+    expect(cliente.getServerVersion()?.name).toBe('mesa-commander');
+    expect(cliente.getInstructions()).toContain('Commander 1x1');
+    const { tools } = await cliente.listTools();
+    const lista = tools.map(t => t.name);
+    for (const esperada of ['ver_mesa', 'ver_minha_mao', 'comprar', 'jogar_carta', 'mover_carta', 'virar', 'desvirar', 'ajustar_vida',
+      'dano_comandante', 'marcadores', 'criar_ficha', 'embaralhar', 'passar_fase', 'passar_vez', 'mensagem']) {
+      expect(lista, esperada).toContain(esperada);
+    }
+    // descricoes em portugues e consultas marcadas como somente leitura
+    for (const t of tools) expect(t.description!.length, t.name).toBeGreaterThan(20);
+    expect(tools.find(t => t.name === 'ver_mesa')!.description).toMatch(/mesa/i);
+    expect(tools.find(t => t.name === 'ver_mesa')!.annotations?.readOnlyHint).toBe(true);
+    expect(tools.find(t => t.name === 'comprar')!.annotations?.readOnlyHint).toBe(false);
+  });
+
+  it('GET e DELETE em /mcp nao abrem sessao (405)', async () => {
+    const segredo = segredoDeExemplo('metodos');
+    expect((await SELF.fetch(`${BASE}/mcp/${segredo}`)).status).toBe(405);
+    expect((await SELF.fetch(`${BASE}/mcp/${segredo}`, { method: 'DELETE' })).status).toBe(405);
+  });
+
+  it('antes de a mesa criar a partida, as ferramentas explicam o que fazer', async () => {
+    const cliente = await conectar(segredoDeExemplo('vazia'));
+    const r = await chamar(cliente, 'ver_mesa');
+    expect(r.erro).toBe(true);
+    expect(r.texto).toMatch(/Criar partida online/);
+    const w = await chamar(cliente, 'comprar', { quantidade: 1 });
+    expect(w.erro).toBe(true);
+  });
+
+  it('argumentos invalidos sao recusados sem mexer na mesa', async () => {
+    const { segredo, cliente } = await novaPartida('args-ruins');
+    const antes = (await estadoAtual(segredo)).revisao;
+    let recusou = false;
+    try { recusou = (await chamar(cliente, 'comprar', { quantidade: 999 })).erro; } catch { recusou = true; }
+    expect(recusou).toBe(true);
+    expect((await estadoAtual(segredo)).revisao).toBe(antes);
+  });
+});
+
+describe('ver_mesa e ver_minha_mao', () => {
+  it('mostra a mao do Claude e esconde a mao e o grimorio do adversario', async () => {
+    const { segredo, cliente } = await novaPartida('visao');
+    const e = (await estadoAtual(segredo)).estado;
+    const r = await chamar(cliente, 'ver_mesa');
+    expect(r.erro).toBe(false);
+    expect(r.json.voce.nome).toBe('Claude');
+    expect(r.json.voce.mao).toHaveLength(5);
+    expect(r.json.oponente).toMatchObject({ nome: 'Bielan', cartasNaMao: 3, cartasNoGrimorio: 4 });
+    // nenhum uid da mao nem do grimorio do adversario vaza, nem o grimorio do proprio Claude
+    for (const x of [...e.jogadores[0].zonas.mao, ...e.jogadores[0].zonas.grimorio, ...e.jogadores[1].zonas.grimorio]) {
+      expect(r.texto).not.toContain(x.uid);
+    }
+    expect(r.texto).not.toContain('Sol Ring'); // carta so na mao do adversario
+    expect(r.json.ehSuaVez).toBe(false);
+    expect(r.json.vezDe).toBe('Bielan');
+  });
+
+  it('ver_minha_mao traz o texto das cartas', async () => {
+    const { cliente } = await novaPartida('minha-mao');
+    const r = await chamar(cliente, 'ver_minha_mao');
+    expect(r.json).toHaveLength(5);
+    expect(r.json.find((c: any) => c.nome === 'Lightning Bolt')).toMatchObject({ custo: '{R}', tipo: 'Instant', texto: expect.stringContaining('3 damage') });
+  });
+});
+
+describe('jogadas', () => {
+  it('comprar, jogar terreno, virar e desvirar', async () => {
+    const { segredo, cliente } = await novaPartida('basico');
+    const c = await chamar(cliente, 'comprar', { quantidade: 2 });
+    expect(c.json.compradas).toHaveLength(2);
+    let e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.mao).toHaveLength(7);
+    const floresta = uidDaMao(e, 'Forest', nomes);
+    await chamar(cliente, 'jogar_carta', { uid: floresta, destino: 'campo' });
+    await chamar(cliente, 'virar', { uids: [floresta] });
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.campo[0]).toMatchObject({ uid: floresta, virada: true });
+    await chamar(cliente, 'desvirar', {});
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.campo[0].virada).toBe(false);
+  });
+
+  it('magica na pilha com alvo, depois resolve para o cemiterio', async () => {
+    const { segredo, cliente } = await novaPartida('pilha');
+    let e = (await estadoAtual(segredo)).estado;
+    const raio = uidDaMao(e, 'Lightning Bolt', nomes);
+    const r = await chamar(cliente, 'jogar_carta', { uid: raio, destino: 'pilha', alvo: 'o jogador Bielan' });
+    expect(r.erro).toBe(false);
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.pilha).toEqual([expect.objectContaining({ uid: raio, alvo: 'o jogador Bielan', dono: 1 })]);
+    expect((await chamar(cliente, 'ver_mesa')).json.pilha[0]).toMatchObject({ nome: 'Lightning Bolt', alvo: 'o jogador Bielan' });
+    await chamar(cliente, 'ajustar_vida', { jogador: 'oponente', delta: -3, motivo: 'Lightning Bolt' });
+    await chamar(cliente, 'mover_carta', { uid: raio, destino: 'cemiterio' });
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.pilha).toEqual([]);
+    expect(e.jogadores[1].zonas.cemiterio.map((x: any) => x.uid)).toEqual([raio]);
+    expect(e.jogadores[0].vida).toBe(37);
+  });
+
+  it('mover_carta entre zonas e carta do oponente no campo', async () => {
+    const { segredo, cliente } = await novaPartida('mover');
+    let e = (await estadoAtual(segredo)).estado;
+    const urso = uidDaMao(e, 'Grizzly Bears', nomes);
+    await chamar(cliente, 'mover_carta', { uid: urso, destino: 'exilio' });
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.exilio.map((x: any) => x.uid)).toEqual([urso]);
+    // a mao do oponente continua intocavel
+    const uidMaoOponente = e.jogadores[0].zonas.mao[0].uid;
+    const r = await chamar(cliente, 'mover_carta', { uid: uidMaoOponente, destino: 'cemiterio' });
+    expect(r.erro).toBe(true);
+    expect(r.texto).toMatch(/só pode mover as que estão no campo/);
+  });
+
+  it('vida, veneno, dano de comandante e derrota', async () => {
+    const { segredo, cliente } = await novaPartida('vida');
+    let e = (await estadoAtual(segredo)).estado;
+    const cmd = e.jogadores[1].zonas.comando[0].uid;
+    const r = await chamar(cliente, 'dano_comandante', { comandante_uid: cmd, quem_recebe: 'oponente', quantidade: 21 });
+    expect(r.texto).toMatch(/derrotado \(21 de dano de comandante\)/);
+    await chamar(cliente, 'ajustar_veneno', { jogador: 'oponente', delta: 2 });
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[0]).toMatchObject({ vida: 19, veneno: 2, danoCmd: { '1:c-dina': 21 } });
+  });
+
+  it('marcadores e fichas', async () => {
+    const { segredo, cliente } = await novaPartida('fichas');
+    const f = await chamar(cliente, 'criar_ficha', { nome: 'Zumbi', poder_resistencia: '2/2', cor: 'B', quantidade: 2 });
+    expect(f.erro).toBe(false);
+    let e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.campo).toHaveLength(2);
+    const uid = e.jogadores[1].zonas.campo[0].uid;
+    await chamar(cliente, 'marcadores', { uid, tipo: '+1/+1', delta: 2 });
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.campo[0].cont).toEqual({ '+1/+1': 2 });
+  });
+
+  it('embaralhar mantem as cartas e muda a revisao', async () => {
+    const { segredo, cliente } = await novaPartida('embaralhar');
+    const antes = await estadoAtual(segredo);
+    await chamar(cliente, 'embaralhar');
+    const depois = await estadoAtual(segredo);
+    expect(depois.revisao).toBe(antes.revisao + 1);
+    expect(depois.estado.jogadores[1].zonas.grimorio.map((x: any) => x.uid).sort())
+      .toEqual(antes.estado.jogadores[1].zonas.grimorio.map((x: any) => x.uid).sort());
+  });
+
+  it('passar_fase e passar_vez (so na vez do Claude)', async () => {
+    const { segredo, cliente } = await novaPartida('turno');
+    const fora = await chamar(cliente, 'passar_vez');
+    expect(fora.erro).toBe(true);
+    expect(fora.texto).toMatch(/Não é a sua vez/);
+    // a pessoa passa a vez na mesa; agora e a vez do Claude
+    const base = await estadoAtual(segredo);
+    base.estado.vez = 1;
+    const { gravarEstado } = await import('./ajuda');
+    await gravarEstado(segredo, base.revisao, base.estado);
+    await chamar(cliente, 'passar_fase');
+    await chamar(cliente, 'passar_fase');
+    expect((await estadoAtual(segredo)).estado.etapa).toBe('manutencao');
+    const r = await chamar(cliente, 'passar_vez');
+    expect(r.texto).toMatch(/vez de Bielan \(turno 2\)/);
+    const e = (await estadoAtual(segredo)).estado;
+    expect(e).toMatchObject({ vez: 0, turno: 2 });
+    expect(e.etapa).toBeUndefined();
+  });
+
+  it('mensagem aparece no estado (painel da mesa)', async () => {
+    const { segredo, cliente } = await novaPartida('mensagem');
+    await chamar(cliente, 'mensagem', { texto: 'Vou atacar com a Dina. Você bloqueia?' });
+    const e = (await estadoAtual(segredo)).estado;
+    expect(e.mensagens).toEqual([expect.objectContaining({ autor: 'Claude', texto: 'Vou atacar com a Dina. Você bloqueia?' })]);
+  });
+
+  it('mulligan, buscar no grimorio e olhar o topo', async () => {
+    const { cliente } = await novaPartida('busca');
+    expect((await chamar(cliente, 'buscar_no_grimorio', { texto: 'sol' })).json.cartas.map((c: any) => c.nome)).toEqual(['Sol Ring']);
+    expect((await chamar(cliente, 'olhar_topo', { quantidade: 2 })).json).toHaveLength(2);
+    const m = await chamar(cliente, 'mulligan');
+    expect(m.json.compradas).toHaveLength(7);
+  });
+});
+
+describe('historico e atomicidade', () => {
+  it('cada jogada grava no historico com horario e autor', async () => {
+    const { segredo, cliente } = await novaPartida('historico');
+    await chamar(cliente, 'comprar', { quantidade: 1 });
+    await chamar(cliente, 'mensagem', { texto: 'oi' });
+    const { log } = (await estadoAtual(segredo)).estado;
+    expect(log[0]).toMatch(/^\d\d:\d\d · T1 · Claude \(conector\): disse: oi$/);
+    expect(log[1]).toMatch(/^\d\d:\d\d · T1 · Claude \(conector\): comprou 1 carta\(s\)$/);
+  });
+
+  it('jogada invalida nao grava nada (nem a revisao muda)', async () => {
+    const { segredo, cliente } = await novaPartida('atomica');
+    const antes = await estadoAtual(segredo);
+    for (const [nome, args] of [
+      ['mover_carta', { uid: 'nao-existe', destino: 'campo' }],
+      ['virar', { uids: ['nao-existe'] }],
+      ['passar_vez', {}],
+      ['jogar_carta', { uid: antes.estado.jogadores[0].zonas.mao[0].uid, destino: 'campo' }]
+    ] as const) {
+      expect((await chamar(cliente, nome, args as any)).erro, nome).toBe(true);
+    }
+    const depois = await estadoAtual(segredo);
+    expect(depois.revisao).toBe(antes.revisao);
+    expect(depois.estado).toEqual(antes.estado);
+  });
+
+  it('jogadas so valem com a partida em andamento (mensagem vale ate na preparacao)', async () => {
+    const prep = estadoEmJogo(); prep.fase = 'preparacao';
+    const { cliente } = await novaPartida('preparacao', prep);
+    const r = await chamar(cliente, 'comprar', { quantidade: 1 });
+    expect(r.erro).toBe(true);
+    expect(r.texto).toMatch(/ainda não começou/);
+    expect((await chamar(cliente, 'mensagem', { texto: 'Pronto quando você estiver.' })).erro).toBe(false);
+  });
+
+  it('sem jogador marcado como Claude, avisa o que fazer', async () => {
+    const e = estadoEmJogo(); e.jogadores[1].controle = 'humano';
+    const { cliente } = await novaPartida('sem-ia', e);
+    const r = await chamar(cliente, 'ver_mesa');
+    expect(r.erro).toBe(true);
+    expect(r.texto).toMatch(/Quem controla/);
+  });
+
+  it('partidas diferentes sao isoladas', async () => {
+    const a = await novaPartida('iso-a');
+    const b = await novaPartida('iso-b');
+    await chamar(a.cliente, 'ajustar_vida', { jogador: 'oponente', delta: -10 });
+    expect((await estadoAtual(a.segredo)).estado.jogadores[0].vida).toBe(30);
+    expect((await estadoAtual(b.segredo)).estado.jogadores[0].vida).toBe(40);
+  });
+});

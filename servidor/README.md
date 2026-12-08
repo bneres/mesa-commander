@@ -1,0 +1,155 @@
+# Servidor da Mesa Commander (conector MCP para o claude.ai)
+
+Este servidor deixa o Claude (no claude.ai) jogar Magic contra você na Mesa Commander: ele lê a mesa, joga as cartas dele e escreve no painel, e a mesa se atualiza sozinha na sua tela.
+
+Ele roda na **Cloudflare, no plano grátis**: um Worker (TypeScript) com um Durable Object que guarda cada partida. Não há nenhuma chave da Anthropic no servidor. O Claude joga pela sua assinatura do claude.ai, e o jogo por chave de API que já existia na mesa continua funcionando.
+
+```
+Mesa (navegador) ──PUT/GET/eventos──►  Worker + Durable Object  ◄──MCP (/mcp/<segredo>)──  claude.ai
+```
+
+## Passo a passo
+
+### 1. Criar a conta na Cloudflare
+
+1. Acesse <https://dash.cloudflare.com/sign-up>, crie a conta (grátis) e confirme o e-mail.
+2. Não precisa cadastrar cartão nem contratar nada. O plano grátis basta.
+
+### 2. Instalar as ferramentas
+
+Você precisa do [Node.js](https://nodejs.org) (versão 18 ou mais nova). Confira com `node -v`.
+
+```bash
+cd servidor
+npm install
+```
+
+O `npm install` pode mostrar um aviso de pacote "deprecated" (o pacote de testes da Cloudflare foi renomeado). É só um aviso.
+
+### 3. Entrar na Cloudflare e publicar
+
+```bash
+npx wrangler login     # abre o navegador para você autorizar
+npx wrangler deploy    # publica o servidor
+```
+
+Na primeira publicação, o Wrangler pode pedir para você escolher um nome de subdomínio `workers.dev` (por exemplo, `seunome`). Ao terminar, ele mostra o endereço do seu servidor:
+
+```
+https://mesa-commander.seunome.workers.dev
+```
+
+Confira abrindo esse endereço no navegador: deve aparecer `"ok": true`. Guarde esse endereço.
+
+### 4. Criar a partida na mesa
+
+1. Abra a Mesa Commander e, na tela de preparação, ache o cartão **Partida online (opcional)**.
+2. Em **Servidor da partida**, cole o endereço do passo 3.
+3. Toque em **Criar partida online**. A mesa gera um segredo longo e aleatório (256 bits) e mostra o **endereço do conector**, assim:
+   `https://mesa-commander.seunome.workers.dev/mcp/<segredo>`
+4. Toque em **Copiar endereço**.
+5. No jogador do Claude, em **Quem controla**, escolha **Claude (IA…)**. Carregue os decks e comece a partida normalmente.
+
+Depois de criada, o botão **Online** no topo mostra o estado da ligação (`Online ✓` quando está sincronizando) e abre de novo o endereço do conector.
+
+### 5. Adicionar o conector no claude.ai
+
+1. No claude.ai, abra **Configurações → Conectores → Adicionar conector personalizado**.
+2. Dê um nome (por exemplo, *Mesa Commander*), cole o endereço com o segredo e confirme. Não há login: o segredo no endereço é a proteção.
+3. Numa conversa nova, ative o conector (menu de ferramentas da conversa) e escreva, por exemplo:
+   > Vamos jogar Magic na Mesa Commander. Você joga como o Claude. Comece com ver_mesa.
+
+A disponibilidade de conectores personalizados depende do seu plano do claude.ai. Se a opção não aparecer em Configurações, confira a página de ajuda de conectores do claude.ai.
+
+### 6. Jogar
+
+- O Claude **não recebe aviso** quando é a vez dele: você precisa falar com ele no chat do claude.ai ("sua vez", "ataquei com a Dina, você bloqueia?"). Ele joga pelas ferramentas e a mesa mostra tudo na hora.
+- O que ele escreve com a ferramenta `mensagem` aparece no painel da mesa. Todas as jogadas dele entram no **Histórico** com horário e o nome dele (por exemplo, `14:08 · T3 · Claude (conector): jogou Lightning Bolt…`).
+- A mágica que o Claude joga fica na **Pilha**, entre as duas mesas, com o alvo. Para resolver, toque em **Campo**, **Cemitério**, **Exílio** ou **Mão**. Você também pode mandar uma carta sua para a pilha pelo detalhe da carta.
+- Toda jogada dele pode ser desfeita com **Desfazer**.
+- Se você e o Claude mexerem ao mesmo tempo, a mesa não sobrescreve a jogada dele: ela se atualiza e avisa. Refaça a sua ação se precisar.
+- Para jogar em outro aparelho: no outro aparelho, em **Partida online**, cole o endereço do conector em **Entrar na partida**.
+- **Desconectar** volta ao modo só local (a partida continua na tela). **Apagar do servidor** remove a partida da Cloudflare.
+
+Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa: os dois jogariam juntos.
+
+## Ferramentas que o Claude recebe
+
+| Ferramenta | Para que serve |
+|---|---|
+| `ver_mesa` | Estado visível para o Claude: vida, campo, cemitério, exílio, comando, pilha, a mão dele, vez e etapa. Do oponente, só a quantidade de cartas na mão e no grimório. |
+| `ver_minha_mao` | A mão dele, com o texto completo das cartas. |
+| `ler_carta`, `buscar_no_grimorio`, `olhar_topo` | Ler uma carta pública, procurar e olhar o topo do próprio grimório (só quando um efeito mandar). |
+| `comprar` | Compra do topo do grimório. |
+| `jogar_carta` | Da mão (ou do comandante) para o campo, a pilha (com alvo opcional) ou o cemitério. |
+| `mover_carta` | Entre zonas, incluindo topo/fundo do grimório. Do oponente, só cartas no campo ou na pilha. |
+| `virar`, `desvirar` | Vira ou desvira cartas (sem `uids`, desvira todas as dele). |
+| `ajustar_vida`, `ajustar_veneno`, `dano_comandante` | Vida, veneno e dano de comandante (21 é derrota). |
+| `marcadores` | Marcadores em uma carta (+1/+1, Lealdade, Carga…). |
+| `criar_ficha`, `transformar`, `embaralhar`, `mulligan` | Fichas, cartas de duas faces, embaralhar e mulligan. |
+| `passar_fase`, `passar_vez` | Etapa do turno (informativa) e passar a vez. |
+| `mensagem` | Texto curto no painel da mesa. |
+
+Cada jogada é aplicada numa cópia do estado e só é gravada se for válida: uma jogada recusada (carta que não existe, carta da mão do oponente, passar a vez fora da vez…) não muda nada.
+
+## Segurança
+
+- Cada partida tem um **segredo** de 43 caracteres aleatórios, gerado no seu navegador. O endereço do conector (`/mcp/<segredo>`) e a API da mesa (`/api/<segredo>/…`) só funcionam com ele. Sem segredo ou com segredo inválido, o servidor responde 401/404 e **nada é lido nem gravado**.
+- O servidor guarda só um hash do segredo (o nome do Durable Object). O segredo em si não fica no armazenamento.
+- **Quem tem o endereço do conector pode ler e mexer na partida.** Não compartilhe. Se vazar, use **Apagar do servidor** e crie outra partida (outro segredo).
+- O segredo vive só no `localStorage` do seu navegador, numa entrada separada. Ele não entra no estado da partida nem no código de **Salvar / carregar**.
+- O Claude nunca vê a mão nem o grimório do oponente, nem a ordem do próprio grimório.
+- O segredo faz parte do endereço, então ferramentas que mostram endereços (como `wrangler tail`) mostram o segredo. O servidor não registra nada por conta própria.
+- Partidas sem uso por 30 dias são apagadas automaticamente.
+- Por padrão, qualquer página pode chamar a API da mesa (CORS liberado), porque a proteção é o segredo. Para restringir à sua mesa, mude `ORIGEM_PERMITIDA` em `wrangler.toml` para, por exemplo, `https://bneres.github.io` e publique de novo.
+
+## Limites do plano grátis
+
+Valores aproximados do plano grátis na data deste projeto (confira na documentação da Cloudflare, que pode mudar): 100 mil requisições por dia no Worker, 100 mil requisições por dia nos Durable Objects, cota diária de tempo de execução dos Durable Objects e 5 GB de armazenamento.
+
+Cada jogada do Claude e cada gravação da mesa é uma requisição. A mesa mantém uma conexão de eventos aberta enquanto a aba está visível; ela se renova a cada 5 minutos e **fecha sozinha quando a aba fica escondida**. Para gastar o mínimo, feche a aba da mesa quando não estiver jogando. Se o navegador não suportar eventos (SSE), a mesa consulta o servidor a cada 2 segundos.
+
+## Testes
+
+```bash
+npm test             # 84 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
+npm run test:dev     # testes de ponta a ponta contra um "wrangler dev" de verdade
+npm run tipos        # confere os tipos (TypeScript)
+```
+
+- `test/logica.test.ts`: as jogadas (regras, visibilidade, imposto de comandante, pilha, histórico).
+- `test/mcp.test.ts`: as ferramentas MCP, usando o cliente MCP oficial contra o Worker.
+- `test/sync.test.ts`: GET/PUT do estado, controle de versão (409), eventos SSE, polling, segredo, CORS, limpeza.
+- `test-dev/e2e.test.ts`: sobe o `wrangler dev`, joga pelo cliente MCP e pela API da mesa, e reinicia o servidor para provar que a partida sobrevive.
+
+Para testar a mesa com o servidor no seu computador: rode `npm run dev` (fica em `http://127.0.0.1:8787`), abra a mesa e use esse endereço em **Servidor da partida** (a mesa só aceita `http` para `localhost` e `127.0.0.1`).
+
+As versões de `vitest` e do pacote de testes da Cloudflare estão fixadas de propósito (vitest 3.2 e `@cloudflare/vitest-pool-workers` 0.12), porque o npm 10 falha ao resolver as dependências das versões mais novas.
+
+## API da mesa (resumo)
+
+| Pedido | O que faz |
+|---|---|
+| `GET /api/<segredo>/estado` | Estado da partida. `?cache=1` inclui as cartas do Scryfall; `?desde=N` responde `{"igual":true}` se nada mudou. `404` com `"vazia": true` se ainda não foi criada. |
+| `PUT /api/<segredo>/estado` | Grava `{ "base": N, "estado": {...}, "cartas": {...} }`. `base` é a revisão que a mesa conhece (0 para partida nova). Se não for a atual, responde `409` com o estado mais novo e não grava. |
+| `GET /api/<segredo>/eventos` | Eventos SSE (`event: estado`, dados `{ "revisao", "autor" }`) a cada nova revisão. |
+| `DELETE /api/<segredo>` | Apaga a partida. |
+| `POST /mcp/<segredo>` | Conector MCP (Streamable HTTP, sem sessão, respostas em JSON). |
+
+O estado tem o mesmo formato JSON que a mesa guarda no `localStorage`. Os campos novos (`etapa`, `pilha`, `mensagens`) são opcionais.
+
+## Arquivos
+
+- `wrangler.toml`: configuração do Worker e do Durable Object (pronta para `wrangler deploy`).
+- `src/index.ts`: porta de entrada; confere o segredo e roteia.
+- `src/partida.ts`: Durable Object (estado, revisão, eventos, MCP).
+- `src/ferramentas.ts`: as ferramentas MCP.
+- `src/logica.ts`: as jogadas e o que o Claude enxerga.
+
+## Problemas comuns
+
+- **A mesa mostra `Online ✗`**: o servidor não respondeu. Confira a internet e o endereço. A partida continua salva no aparelho e a mesa tenta de novo sozinha.
+- **O Claude diz que a partida não foi criada**: toque em **Criar partida online** na mesa e use o endereço novo no conector.
+- **O Claude diz que nenhum jogador é o Claude**: na preparação, escolha **Claude (IA…)** em **Quem controla**.
+- **O Claude diz que a partida ainda não começou**: toque em **Começar partida** na mesa.
+- **`wrangler deploy` pede login**: rode `npx wrangler login` de novo.

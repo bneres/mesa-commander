@@ -1,0 +1,27 @@
+{
+  "name": "mesa-commander-servidor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor MCP remoto (Cloudflare Worker + Durable Object) para jogar Magic Commander contra o Claude na Mesa Commander.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tipos": "tsc --noEmit",
+    "test": "vitest run",
+    "test:dev": "vitest run --config vitest.dev.config.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "~0.12.0",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "typescript": "^5.9.0",
+    "vitest": "~3.2.4",
+    "wrangler": "^4.171.1",
+    "@vitest/runner": "~3.2.4",
+    "@vitest/snapshot": "~3.2.4"
+  }
+}

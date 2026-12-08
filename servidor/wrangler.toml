@@ -1,0 +1,24 @@
+# Configuração do Worker da Mesa Commander (plano grátis da Cloudflare).
+# Para publicar: npx wrangler login  e depois  npx wrangler deploy
+name = "mesa-commander"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Cada partida é um Durable Object (identificado pelo segredo da partida).
+[[durable_objects.bindings]]
+name = "PARTIDA"
+class_name = "Partida"
+
+# O plano grátis só aceita Durable Objects com armazenamento SQLite.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Partida"]
+
+[vars]
+# Fuso usado nos horários do histórico da partida.
+FUSO = "America/Sao_Paulo"
+# Origem que pode chamar a API pela mesa. "*" libera qualquer página
+# (o segredo no endereço é quem protege a partida). Para restringir, use
+# por exemplo "https://bneres.github.io".
+ORIGEM_PERMITIDA = "*"
