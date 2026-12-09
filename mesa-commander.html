@@ -282,6 +282,10 @@ function registrar(t) {
 
 /* ---------- 3. Scryfall ---------- */
 const API = 'https://api.scryfall.com';
+const CABECALHO = { Accept: 'application/json' };
+
+// "Carta // Feitiço" (virar, aventura, prepare, dividida): a face da frente é o texto antes da barra
+const faceFrontal = nome => String(nome).split(/\s+\/{1,2}\s+/)[0].trim();
 
 // Converte a resposta do Scryfall no formato enxuto que a mesa usa
 function guardarCarta(c) {
@@ -293,59 +297,171 @@ function guardarCarta(c) {
     texto: c.oracle_text ?? (c.card_faces || []).map(f => `${f.name}\n${f.type_line}\n${f.oracle_text || ''}`).join('\n\n— — —\n\n'),
     pt: c.power != null ? `${c.power}/${c.toughness}` : (f0?.power != null ? `${f0.power}/${f0.toughness}` : ''),
     img: img.normal || '', imgP: img.small || img.normal || '',
+    // só há imagem de trás quando as faces têm imagens separadas (virar); aventura/prepare usam uma imagem só
     imgVerso: (!c.image_uris && f1?.image_uris) ? f1.image_uris.normal : '',
     lendaria: /Legendary/.test(c.type_line || f0?.type_line || ''),
     podeComandar: /Legendary.*Creature|can be your commander/i.test((c.type_line || '') + ' ' + (c.oracle_text || '') + ' ' + (f0?.type_line || '')),
     link: c.scryfall_uri || ''
   };
   cache.cartas[c.id] = carta;
+  // índice de nomes: nome inteiro, cada face e o nome "de sabor" (Universes Beyond: Final Fantasy, Marvel...)
   cache.nomes[norm(c.name)] = c.id;
-  (c.card_faces || []).forEach(f => { cache.nomes[norm(f.name)] ??= c.id; });
+  const nomesExtras = [c.flavor_name, ...(c.card_faces || []).flatMap(f => [f.name, f.flavor_name])];
+  nomesExtras.forEach(n => { if (n) cache.nomes[norm(n)] ??= c.id; });
   return carta;
 }
-const idPorNome = nome => cache.nomes[norm(nome)] || cache.nomes[norm(String(nome).split(' // ')[0])];
+const idPorNome = nome => cache.nomes[norm(nome)] || cache.nomes[norm(faceFrontal(nome))];
+// Token e emblema não são cartas de baralho
+const ehTokenOuEmblema = c => /\b(Token|Emblem)\b/.test(c?.tipo || '');
 
-// Busca em lotes de 75 (limite do endpoint /cards/collection), com pausa entre pedidos
-async function buscarNoScryfall(nomes, progresso) {
-  const faltam = [...new Set(nomes)].filter(n => !idPorNome(n));
-  const naoAchou = [];
-  for (let i = 0; i < faltam.length; i += 75) {
-    const lote = faltam.slice(i, i + 75);
-    let resp;
-    try {
-      resp = await pedirColecao(lote);
-    } catch (e) {
-      // Se o pedido em lote falhar, tenta carta por carta
-      for (const n of lote) {
-        try {
-          const r = await fetch(`${API}/cards/named?exact=${encodeURIComponent(n.split(' // ')[0])}`, { headers: { Accept: 'application/json' } });
-          if (r.ok) guardarCarta(await r.json()); else naoAchou.push(n);
-        } catch (_) { throw new Error('sem-acesso'); }
-        await espera(110);
-      }
-      progresso?.(Math.min(i + 75, faltam.length), faltam.length);
-      continue;
-    }
-    resp.data.forEach(guardarCarta);
-    lote.forEach(n => { if (!idPorNome(n)) naoAchou.push(n); });
-    progresso?.(Math.min(i + 75, faltam.length), faltam.length);
-    await espera(120);
+async function pedirJson(url, opc) {
+  for (let t = 0; ; t++) {
+    const r = await fetch(url, opc);
+    if (r.status === 429 && t < 3) { await espera(1000 * (t + 1)); continue; }
+    return r;
   }
-  return naoAchou;
 }
-async function pedirColecao(lote, tentativa = 0) {
-  const r = await fetch(`${API}/cards/collection`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ identifiers: lote.map(n => ({ name: n.split(' // ')[0] })) })
+async function pedirColecao(identifiers) {
+  const r = await pedirJson(`${API}/cards/collection`, {
+    method: 'POST', headers: { ...CABECALHO, 'Content-Type': 'application/json' }, body: JSON.stringify({ identifiers })
   });
-  if (r.status === 429 && tentativa < 3) { await espera(1000 * (tentativa + 1)); return pedirColecao(lote, tentativa + 1); }
   if (!r.ok) throw new Error('http ' + r.status);
   return r.json();
 }
+const chaveId = i => i.set ? `${i.set}/${i.collector_number}` : norm(i.name);
+
+// Importação em três etapas (modelo do Magic Coleção):
+//  1. lote em /cards/collection (75 por pedido), pedindo a impressão exata quando a lista traz (SET) número;
+//  2. só para o que o lote não achou: nome (inteiro e face da frente) em /cards/named?fuzzy;
+//  3. último recurso: nome "de sabor" (Universes Beyond) via is:flavorname.
+// Cada nome da lista vira atalho para a carta achada, mesmo que o nome oficial seja outro.
+// Devolve { naoAchou, tokens }: nomes sem carta e itens que eram token/emblema (ficam fora do baralho).
+async function buscarNoScryfall(itens, progresso) {
+  const lista = itens.map(i => typeof i === 'string' ? { nome: i } : i);
+  const unicos = new Map();
+  lista.forEach(i => { if (!idPorNome(i.nome) && !unicos.has(norm(i.nome))) unicos.set(norm(i.nome), i); });
+  const faltam = [...unicos.values()];
+  const aliases = (it, c) => { cache.nomes[norm(it.nome)] ??= c.id; };
+  const pendentes = [];
+  for (let i = 0; i < faltam.length; i += 75) {
+    const lote = faltam.slice(i, i + 75);
+    const ids = lote.map(it => it.set && it.num ? { set: it.set.toLowerCase(), collector_number: it.num } : { name: it.nome });
+    let resp;
+    try { resp = await pedirColecao(ids); } catch (e) {
+      if (e?.name !== 'TypeError') { // erro de rede (fetch) tem nome TypeError; o resto é resposta HTTP ruim
+         pendentes.push(...lote); progresso?.(Math.min(i + 75, faltam.length), faltam.length); continue; }
+      throw new Error('sem-acesso');
+    }
+    // "data" vem na ordem dos pedidos, sem os que estão em "not_found": cruza as duas listas
+    const perdidos = new Set((resp.not_found || []).map(chaveId));
+    const achadas = [...resp.data];
+    lote.forEach((it, k) => {
+      if (perdidos.has(chaveId(ids[k]))) { pendentes.push(it); return; }
+      const c = achadas.shift(); if (!c) { pendentes.push(it); return; }
+      aliases(it, guardarCarta(c));
+    });
+    progresso?.(Math.min(i + 75, faltam.length), faltam.length);
+    await espera(120);
+  }
+  // Impressão exata não achada (set/número errado): tenta de novo só pelo nome, no próximo passo
+  for (const it of pendentes) {
+    const c = await buscarFuzzy(it.nome);
+    if (c) aliases(it, guardarCarta(c));
+    await espera(110);
+  }
+  const naoAchou = [], tokens = [];
+  lista.forEach(it => {
+    const id = idPorNome(it.nome);
+    if (!id) naoAchou.push(it.nome); else if (ehTokenOuEmblema(cache.cartas[id])) tokens.push(it.nome);
+  });
+  return { naoAchou: [...new Set(naoAchou)], tokens: [...new Set(tokens)] };
+}
+
+// Nome → carta, na ordem: fuzzy (nome inteiro) → face da frente → nome de sabor. Devolve null se não achar.
+async function buscarFuzzy(nome) {
+  const frente = faceFrontal(nome);
+  const tentativas = [`${API}/cards/named?fuzzy=${encodeURIComponent(nome)}`];
+  if (frente !== nome) tentativas.push(`${API}/cards/named?fuzzy=${encodeURIComponent(frente)}`);
+  for (const url of tentativas) {
+    const r = await pedirJson(url, { headers: CABECALHO });
+    if (r.ok) return r.json();
+    await espera(110);
+  }
+  const r = await pedirJson(`${API}/cards/search?q=${encodeURIComponent(`"${frente}" is:flavorname`)}&unique=cards`, { headers: CABECALHO });
+  if (r.ok) { const d = await r.json(); if (d.data?.length) return d.data[0]; }
+  return null;
+}
+
+/* ---------- 3b. Fichas (tokens) ---------- */
+// Nomes em português mais comuns -> nome oficial do token no Scryfall
+const FICHAS_PT = { tesouro: 'Treasure', comida: 'Food', pista: 'Clue', sangue: 'Blood', mapa: 'Map', soldado: 'Soldier', zumbi: 'Zombie',
+  espirito: 'Spirit', elfo: 'Elf', besta: 'Beast', passaro: 'Bird', gato: 'Cat', lobo: 'Wolf', rato: 'Rat', esqueleto: 'Skeleton',
+  dragao: 'Dragon', anjo: 'Angel', vampiro: 'Vampire', inseto: 'Insect', serpente: 'Snake', golem: 'Golem', tubarao: 'Shark',
+  humano: 'Human', guerreiro: 'Warrior', 'ladrao': 'Rogue', mago: 'Wizard', sapo: 'Frog', 'cavaleiro': 'Knight' };
+const nomeOficialFicha = nome => FICHAS_PT[norm(nome)] || String(nome).trim();
+
+function consultaFicha(nome, pt, cor, estrito) {
+  let q = `t:token !"${nome.replace(/"/g, '')}"`;
+  if (estrito) {
+    const m = String(pt || '').match(/^(\d+)\/(\d+)$/);
+    if (m) q += ` pow=${m[1]} tou=${m[2]}`;
+    if ('WUBRG'.includes(cor) && cor) q += ` c=${cor.toLowerCase()}`;
+    else if (cor === 'M') q += ' c>=2';
+    else if (cor === 'C') q += ' c=c';
+  }
+  return `${API}/cards/search?q=${encodeURIComponent(q)}&unique=cards&order=released&dir=desc`;
+}
+function dadosDaFicha(c) {
+  const f0 = c.card_faces?.[0]; const img = c.image_uris || f0?.image_uris || {};
+  const cores = c.colors || f0?.colors || [];
+  return {
+    nome: c.name, tipo: c.type_line || f0?.type_line || '',
+    texto: c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text || '').filter(Boolean).join('\n// \n'),
+    pt: c.power != null ? `${c.power}/${c.toughness}` : (f0?.power != null ? `${f0.power}/${f0.toughness}` : ''),
+    cor: cores.length > 1 ? 'M' : (cores[0] || 'C'),
+    img: img.normal || '', imgP: img.small || img.normal || '', link: c.scryfall_uri || ''
+  };
+}
+// Escolhe o melhor resultado: com imagem, sem arte-série/oversized, preferindo o que bate em P/R e cor
+function melhorFicha(lista, pt, cor) {
+  const bons = (lista || []).filter(c => (c.image_uris || c.card_faces?.[0]?.image_uris) && c.layout !== 'art_series' && !c.oversized);
+  const nota = c => { const d = dadosDaFicha(c); return (pt && d.pt === pt ? 2 : 0) + (cor && d.cor === cor ? 2 : 0); };
+  return bons.map((c, i) => ({ c, n: nota(c), i })).sort((a, b) => b.n - a.n || a.i - b.i)[0]?.c || null;
+}
+// Procura a ficha no Scryfall durante a partida. Primeiro com P/R e cor pedidos; se não houver, só pelo nome.
+// Devolve null se o Scryfall não responder ou não tiver a ficha (a mesa então cria uma ficha simples).
+async function buscarFicha(nome, pt = '', cor = '') {
+  const oficial = nomeOficialFicha(nome);
+  const chave = `${norm(oficial)}|${pt}|${cor}`;
+  cache.fichas ||= {};
+  if (cache.fichas[chave]) return cache.fichas[chave];
+  try {
+    for (const estrito of (pt || cor) ? [true, false] : [false]) {
+      const r = await pedirJson(consultaFicha(oficial, pt, cor, estrito), { headers: CABECALHO });
+      if (!r.ok) continue;
+      const c = melhorFicha((await r.json()).data, pt, cor);
+      if (c) return (cache.fichas[chave] = dadosDaFicha(c));
+      await espera(110);
+    }
+  } catch (_) { /* sem internet: segue sem dados */ }
+  return null;
+}
+// Monta a ficha final: dados do Scryfall quando houver, completando com o que a pessoa/IA informou
+// Se o Scryfall só tinha uma ficha com outro P/R, a imagem dela mentiria sobre a ficha pedida: fica sem imagem.
+function montarFicha(nome, pt, cor, dados) {
+  const f = { nome: String(dados?.nome || nome || 'Ficha').slice(0, 40), pt: pt || dados?.pt || '', cor: cor || dados?.cor || 'C' };
+  if (!dados) return f;
+  Object.assign(f, { tipo: dados.tipo, texto: dados.texto });
+  if (!pt || !dados.pt || pt === dados.pt) Object.assign(f, { img: dados.img, imgP: dados.imgP, link: dados.link });
+  return f;
+}
 
 /* ---------- 4. Leitura da decklist ---------- */
-// Aceita "1 Sol Ring", "1x Sol Ring", "Sol Ring", formato Arena/MTGO ("1 Sol Ring (C21) 263"),
-// seções "Commander"/"Comandante", e marcações *CMDR* ou [Commander].
+// Aceita "1 Sol Ring", "1x Sol Ring", "Sol Ring", Moxfield/Arena/MTGO ("1 Sol Ring (C21) 263 *F*"), Archidekt
+// ("1x Sol Ring [C21] 263"), seções "Commander"/"Comandante", prefixos "SB:"/"MB:" e marcas *CMDR* ou [Commander].
+// Ordem das etapas (importa): quantidade → marcas de foil → (SET) número → etiquetas restantes.
+// Nomes com "//" (virar, aventura, prepare, dividida) ficam inteiros: quem busca sabe usar só a face da frente.
+// Cada item sai como { nome, qtd, cmd, set, num }; set/num só vêm quando a linha os traz.
 function lerLista(txt) {
   let secao = 'deck';
   const mapa = new Map();
@@ -354,20 +470,34 @@ function lerLista(txt) {
     if (!l) continue;
     const cab = l.replace(/^[\/#\s]+/, '').toLowerCase().replace(/[:\s]+$/, '').replace(/\s*\(\d+\)$/, '');
     if (/^(commander|commanders|comandante|comandantes)$/.test(cab)) { secao = 'cmd'; continue; }
-    if (/^(deck|main|mainboard|maindeck|baralho|library|grimorio|grimório|companion)$/.test(cab)) { secao = 'deck'; continue; }
+    if (/^(deck|main|mainboard|maindeck|baralho|library|grimorio|grimório|companion|lands|creatures|spells)$/.test(cab)) { secao = 'deck'; continue; }
     if (/^(sideboard|side|maybeboard|maybe|considering|tokens?|fichas)$/.test(cab)) { secao = 'fora'; continue; }
     if (/^(\/\/|#)/.test(l)) continue;
-    if (secao === 'fora') continue;
+    let sec = secao;
+    const pref = l.match(/^(SB|MB):\s*(.*)$/i);
+    if (pref) { sec = /^sb$/i.test(pref[1]) ? 'fora' : 'deck'; l = pref[2]; }
+    if (sec === 'fora') continue;
     let qtd = 1, nome = l;
     const m = l.match(/^(\d+)\s*x?\s+(.+)$/i);
     if (m) { qtd = +m[1]; nome = m[2]; }
-    let ehCmd = secao === 'cmd' || /\*cmdr\*|\[commander\]|\(cmdr\)/i.test(nome);
-    nome = nome.replace(/\*[^*]*\*/g, '').replace(/\[[^\]]*\]/g, '')
-      .replace(/\s+\([A-Za-z0-9]{2,6}\)(\s+[\w★-]+)?\s*$/, '').replace(/\s+#\S*$/, '').trim();
+    const ehCmd = sec === 'cmd' || /\*cmdr\*|\[(commander|cmdr)\b[^\]]*\]|\(cmdr\)/i.test(nome);
+    // 2) marcas de foil (*F*, *Foil*, *E*) e demais *...*; categorias do Archidekt (^Tag^)
+    nome = nome.replace(/\*[^*]*\*/g, ' ').replace(/\^[^^]*\^/g, ' ').replace(/\s+/g, ' ').trim();
+    // etiquetas finais entre colchetes ("[Ramp]", "[Commander{top}]"): saem, a não ser que sejam o código do set
+    for (let k = 0; k < 3; k++) {
+      const t = nome.match(/^(.*\S)\s+\[([^\]]*)\]\s*$/);
+      if (t && !/^[A-Z0-9]{2,6}$/.test(t[2])) nome = t[1]; else break;
+    }
+    // 3) (SET) número ou [SET] número, com sufixos como 123a, 12★, S12
+    let set = '', num = '';
+    const s = nome.match(/^(.*\S)\s+[\[(]([A-Za-z0-9]{2,6})[\])]\s*([\w★-]+)?\s*$/);
+    if (s && (s[3] || /^[A-Z0-9]{3,5}$/.test(s[2]))) { nome = s[1]; if (s[3]) { set = s[2].toLowerCase(); num = s[3]; } }
+    nome = nome.replace(/\s+#\S*$/, '').replace(/\[(commander|cmdr)[^\]]*\]|\(cmdr\)/ig, '').trim();
     if (!nome) continue;
     const k = norm(nome);
-    const atual = mapa.get(k) || { nome, qtd: 0, cmd: false };
+    const atual = mapa.get(k) || { nome, qtd: 0, cmd: false, set, num };
     atual.qtd += qtd; atual.cmd ||= ehCmd;
+    if (!atual.set && set) { atual.set = set; atual.num = num; }
     mapa.set(k, atual);
   }
   return [...mapa.values()];
@@ -477,7 +607,8 @@ function resumoDeck(jog) {
     <div class="${okQtd ? 'bom' : 'mau'}">${total} cartas${okQtd ? '' : ' (o Commander pede 100, com o comandante)'}</div>
     <div class="${cmdNomes.length ? 'bom' : 'mau'}">${cmdNomes.length ? 'Comandante: ' + esc(cmdNomes.join(' + ')) : 'Escolha o comandante abaixo'}</div>
     <div class="sutil">${ter} terrenos · ${cri} criaturas · ${total - ter - cri} outras</div>
-    ${jog.naoEncontradas.length ? `<div class="mau">Não achei no Scryfall: ${esc(jog.naoEncontradas.join(', '))}. Confira a grafia em inglês e carregue de novo.</div>` : ''}`;
+    ${jog.naoEncontradas.length ? `<div class="mau">Não achei no Scryfall: ${esc(jog.naoEncontradas.join(', '))}. Confira a grafia (pode colar com o "//" das cartas de dois nomes) e carregue de novo.</div>` : ''}
+    ${jog.tokensIgnorados?.length ? `<div class="sutil">Ignorei fichas/emblemas da lista: ${esc(jog.tokensIgnorados.join(', '))}. Eles aparecem na partida pelo botão "Criar ficha".</div>` : ''}`;
 }
 
 function renderPrep() {
@@ -516,7 +647,9 @@ function htmlCarta(ji, inst, opc = {}) {
   const c = cartaDe(inst);
   const cont = Object.entries(inst.cont || {}).filter(([, v]) => v).map(([k, v]) => `<span>${esc(k === '+1/+1' ? (v > 0 ? '+' + v + '/+' + v : v + '/' + v) : k + ' ' + v)}</span>`).join('');
   let face;
-  if (inst.ficha) face = `<div class="ct cor-${esc(inst.ficha.cor)}"><b>${esc(inst.ficha.nome)}</b><span>Ficha</span>${inst.ficha.pt ? `<span class="pt">${esc(inst.ficha.pt)}</span>` : ''}</div><span class="ficha-tag">ficha</span>`;
+  const imgFicha = inst.ficha && (opc.grande ? inst.ficha.img : inst.ficha.imgP) || inst.ficha?.img;
+  if (inst.ficha && imgFicha) face = `<img src="${esc(imgFicha)}" alt="${esc(inst.ficha.nome)}" loading="lazy" draggable="false"><span class="ficha-tag">ficha</span>`;
+  else if (inst.ficha) face = `<div class="ct cor-${esc(inst.ficha.cor)}"><b>${esc(inst.ficha.nome)}</b><span>${esc(inst.ficha.tipo || 'Ficha')}</span>${inst.ficha.pt ? `<span class="pt">${esc(inst.ficha.pt)}</span>` : ''}</div><span class="ficha-tag">ficha</span>`;
   else if (c && (inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP)))
     face = `<img src="${esc(inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP))}" alt="${esc(c.nome)}" loading="lazy" draggable="false">`;
   else face = `<div class="ct"><b>${esc(c?.nome || 'Carta')}</b><span>${esc(c?.tipo || '')}</span>${c?.pt ? `<span class="pt">${esc(c.pt)}</span>` : ''}</div>`;
@@ -625,18 +758,19 @@ function modalCarta(ji, uid) {
   const contadores = ['+1/+1', 'Lealdade', 'Carga', 'Outro'].map(k => `<div class="linha"><span>${k}</span><span class="cnt">
     <button data-a="cont" data-j="${ji}" data-u="${uid}" data-k="${k}" data-d="-1">−</button><span class="num">${inst.cont?.[k] || 0}</span>
     <button data-a="cont" data-j="${ji}" data-u="${uid}" data-k="${k}" data-d="1">+</button></span></div>`).join('');
-  const imagem = inst.ficha || !c?.img ? htmlCarta(ji, { ...inst, virada: false, cont: {} }, { estatica: true })
+  const imagem = inst.ficha ? htmlCarta(ji, { ...inst, virada: false, cont: {} }, { estatica: true, grande: true })
+    : !c?.img ? htmlCarta(ji, { ...inst, virada: false, cont: {} }, { estatica: true })
     : `<img src="${esc(inst.verso && c.imgVerso ? c.imgVerso : c.img)}" alt="${esc(c.nome)}">`;
   abrirModal(`<h3><span>${esc(nomeDe(inst))}${c?.custo ? ` <span class="sutil">${esc(c.custo)}</span>` : ''}</span>${btFechar}</h3>
     <div class="det">
       <div>${imagem}</div>
       <div style="display:grid;gap:12px;align-content:start">
         <div class="sutil">${esc(ZONAS[zona])} de ${esc(jog.nome)}${inst.imposto ? ` · imposto de comandante +${inst.imposto * 2}` : ''}</div>
-        ${c ? `<div><b>${esc(c.tipo)}</b>${c.pt ? ` · ${esc(c.pt)}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : `<div><b>Ficha</b>${inst.ficha.pt ? ' · ' + esc(inst.ficha.pt) : ''}</div>`}
+        ${c ? `<div><b>${esc(c.tipo)}</b>${c.pt ? ` · ${esc(c.pt)}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : `<div><b>${esc(inst.ficha.tipo || 'Ficha')}</b>${inst.ficha.pt ? ' · ' + esc(inst.ficha.pt) : ''}</div>${inst.ficha.texto ? `<div class="oracle">${esc(inst.ficha.texto)}</div>` : ''}`}
         ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${c?.imgVerso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>
           <div class="grupo"><span class="t">Marcadores</span><div class="linhas">${contadores}</div></div>` : ''}
         <div class="grupo"><span class="t">Mover para</span><div class="acoes">${destinos.map(d => `<button data-a="mover" data-j="${ji}" data-u="${uid}" data-d="${d}">${rot[d]}</button>`).join('')}</div></div>
-        ${c?.link?.startsWith('https://') ? `<a href="${esc(c.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
+        ${(c?.link || inst.ficha?.link || '').startsWith('https://') ? `<a href="${esc(c?.link || inst.ficha.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
       </div>
     </div>`);
 }
@@ -677,13 +811,18 @@ function modalBusca(ji) {
   setTimeout(() => $('#busca')?.focus(), 30);
 }
 
+// Atalhos das fichas mais comuns (o nome é o oficial; a busca no Scryfall completa tipo, texto e imagem)
+const ATALHOS_FICHA = [['Tesouro', 'Treasure', ''], ['Comida', 'Food', ''], ['Pista', 'Clue', ''], ['Sangue', 'Blood', ''],
+  ['Soldado 1/1', 'Soldier', '1/1'], ['Zumbi 2/2', 'Zombie', '2/2'], ['Espírito 1/1', 'Spirit', '1/1'], ['Goblin 1/1', 'Goblin', '1/1']];
 function modalFicha(ji) {
   abrirModal(`<h3><span>Criar ficha para ${esc(J(ji).nome)}</span>${btFechar}</h3>
     <div class="form">
-      <label>Nome<input id="fNome" value="Ficha"></label>
-      <label>Poder/Resistência<input id="fPt" placeholder="1/1"></label>
+      <div class="acoes">${ATALHOS_FICHA.map(([r, n, pt]) => `<button data-a="atalhoFicha" data-n="${esc(n)}" data-pt="${esc(pt)}">${esc(r)}</button>`).join('')}</div>
+      <label>Nome da ficha (em inglês ou português)<input id="fNome" placeholder="Treasure, Food, Soldier, Zombie…"></label>
+      <label>Poder/Resistência (só criaturas)<input id="fPt" placeholder="1/1"></label>
       <label>Quantidade<input id="fQtd" type="number" min="1" max="50" value="1"></label>
-      <label>Cor<select id="fCor"><option value="W">Branca</option><option value="U">Azul</option><option value="B">Preta</option><option value="R">Vermelha</option><option value="G" selected>Verde</option><option value="M">Multicolorida</option><option value="C">Incolor</option></select></label>
+      <label>Cor<select id="fCor"><option value="">Automática (do Scryfall)</option><option value="W">Branca</option><option value="U">Azul</option><option value="B">Preta</option><option value="R">Vermelha</option><option value="G">Verde</option><option value="M">Multicolorida</option><option value="C">Incolor</option></select></label>
+      <div id="fMsg" class="sutil">A ficha é buscada no Scryfall na hora, com imagem, tipo e texto.</div>
     </div>
     <div class="acoes"><button class="pri" data-a="criarFicha" data-j="${ji}">Criar</button></div>`);
 }
@@ -754,8 +893,10 @@ function falaIA(texto, tipo = 'fala') {
 function cartaParaIA(jog, inst, comTexto) {
   const c = cartaDe(inst);
   const o = { uid: inst.uid, nome: nomeDe(inst) };
-  if (inst.ficha) { o.ficha = true; if (inst.ficha.pt) o.pt = inst.ficha.pt; }
-  else if (c) {
+  if (inst.ficha) {
+    o.ficha = true; if (inst.ficha.tipo) o.tipo = inst.ficha.tipo; if (inst.ficha.pt) o.pt = inst.ficha.pt;
+    if (comTexto && inst.ficha.texto) o.texto = inst.ficha.texto;
+  } else if (c) {
     if (c.custo) o.custo = c.custo;
     o.tipo = c.tipo;
     if (c.pt) o.pt = c.pt;
@@ -835,7 +976,7 @@ const FERRAMENTAS_IA = [
     { comandante_uid: tUid, quem_recebe: { type: 'string', enum: ['eu', 'oponente'] }, quantidade: { type: 'integer' } }),
   ferramenta('marcador', 'Põe (delta positivo) ou tira (negativo) marcadores numa permanente no campo.',
     { uid: tUid, tipo: { type: 'string', enum: ['+1/+1', 'Lealdade', 'Carga', 'Outro'] }, delta: { type: 'integer' } }),
-  ferramenta('criar_ficha', 'Cria fichas no seu campo.',
+  ferramenta('criar_ficha', 'Cria fichas no seu campo. Use o nome oficial em inglês da ficha (Treasure, Food, Clue, Blood, Soldier, Zombie…): a mesa busca a ficha real no Scryfall, com tipo, texto e imagem. Se não achar, cria uma ficha simples com os dados informados.',
     { nome: { type: 'string' }, poder_resistencia: { type: 'string', description: 'Ex.: 1/1. Texto vazio se não for criatura.' }, cor: { type: 'string', enum: ['W', 'U', 'B', 'R', 'G', 'M', 'C'] }, quantidade: { type: 'integer' } }),
   ferramenta('transformar', 'Vira uma carta de duas faces sua, no campo, para a outra face.', { uid: tUid }),
   ferramenta('embaralhar', 'Embaralha o seu grimório.'),
@@ -928,12 +1069,14 @@ async function executarFerramenta(ji, nome, ent) {
     }
     case 'criar_ficha': {
       const qtd = limitar(ent.quantidade, 1, 50);
-      const fichaNome = String(ent.nome || 'Ficha').slice(0, 40), pt = String(ent.poder_resistencia || '').slice(0, 10);
-      const cor = ['W', 'U', 'B', 'R', 'G', 'M', 'C'].includes(ent.cor) ? ent.cor : 'C';
+      const pt = String(ent.poder_resistencia || '').replace(/\s/g, '').slice(0, 10);
+      const cor = ['W', 'U', 'B', 'R', 'G', 'M', 'C'].includes(ent.cor) ? ent.cor : '';
+      const dados = await buscarFicha(String(ent.nome || 'Ficha').slice(0, 40), pt, cor);
+      const fichaNome = dados?.nome || String(ent.nome || 'Ficha').slice(0, 40);
       const criadas = [];
-      agir(() => { for (let k = 0; k < qtd; k++) { const f = { uid: novoUid(), carta: null, ficha: { nome: fichaNome, pt, cor }, virada: false, cont: {} }; eu.zonas.campo.push(f); criadas.push(f.uid); } },
+      agir(() => { for (let k = 0; k < qtd; k++) { const f = { uid: novoUid(), carta: null, ficha: montarFicha(ent.nome, pt, cor, dados), virada: false, cont: {} }; eu.zonas.campo.push(f); criadas.push(f.uid); } },
         `${eu.nome} criou ${qtd} ficha(s) ${fichaNome}`);
-      return ok(`Criou ${qtd} ficha(s) ${fichaNome}${pt ? ' ' + pt : ''}. uids: ${criadas.join(', ')}`);
+      return ok(`Criou ${qtd} ficha(s) ${fichaNome}${dados ? ` (${dados.tipo}${dados.pt ? ' ' + dados.pt : ''})` : ' (sem dados do Scryfall)'}. uids: ${criadas.join(', ')}`);
     }
     case 'transformar': {
       const a = noCampo(ent.uid); if (!a || a.ji !== ji) return erro('Essa carta não é sua ou não está no campo.');
@@ -1373,7 +1516,14 @@ async function carregarDeck(ji) {
   if (!jog.itens.length) { chk.innerHTML = '<span class="mau">Não achei cartas na lista.</span>'; return; }
   chk.innerHTML = '<span class="sutil">Buscando cartas no Scryfall…</span>';
   try {
-    jog.naoEncontradas = await buscarNoScryfall(jog.itens.map(i => i.nome), (f, t) => { chk.innerHTML = `<span class="sutil">Buscando cartas no Scryfall… ${f}/${t}</span>`; });
+    const r = await buscarNoScryfall(jog.itens, (f, t) => { chk.innerHTML = `<span class="sutil">Buscando cartas no Scryfall… ${f}/${t}</span>`; });
+    jog.naoEncontradas = r.naoAchou;
+    // fichas e emblemas que vieram na lista não são cartas do baralho
+    if (r.tokens.length) {
+      const fora = new Set(r.tokens.map(norm));
+      jog.itens = jog.itens.filter(i => !fora.has(norm(i.nome)));
+      jog.tokensIgnorados = r.tokens;
+    } else delete jog.tokensIgnorados;
   } catch (e) {
     chk.innerHTML = '<span class="mau">Não consegui falar com o Scryfall. Confira a internet. Dentro do claude.ai a página não acessa o Scryfall: abra este arquivo direto no navegador.</span>';
     return;
@@ -1414,11 +1564,15 @@ const acoes = {
     `${J(+d.j).nome} fez mulligan (mande as cartas extras para o fundo pelo detalhe da carta)`),
   buscar: d => modalBusca(+d.j),
   ficha: d => modalFicha(+d.j),
-  criarFicha: d => {
-    const nome = $('#fNome').value.trim() || 'Ficha', pt = $('#fPt').value.trim(), cor = $('#fCor').value;
+  atalhoFicha: d => { $('#fNome').value = d.n; $('#fPt').value = d.pt; $('#fCor').value = ''; },
+  criarFicha: async d => {
+    const nome = $('#fNome').value.trim(), pt = $('#fPt').value.trim().replace(/\s/g, ''), cor = $('#fCor').value;
+    if (!nome) { $('#fMsg').textContent = 'Digite o nome da ficha (ou use um atalho).'; return; }
     const qtd = Math.max(1, Math.min(50, +$('#fQtd').value || 1));
-    agir(() => { for (let k = 0; k < qtd; k++) J(+d.j).zonas.campo.push({ uid: novoUid(), carta: null, ficha: { nome, pt, cor }, virada: false, cont: {} }); },
-      `${J(+d.j).nome} criou ${qtd} ficha(s) ${nome}`);
+    $('#fMsg').textContent = 'Buscando a ficha no Scryfall…';
+    const dados = await buscarFicha(nome, pt, cor);
+    agir(() => { for (let k = 0; k < qtd; k++) J(+d.j).zonas.campo.push({ uid: novoUid(), carta: null, ficha: montarFicha(nome, pt, cor, dados), virada: false, cont: {} }); },
+      `${J(+d.j).nome} criou ${qtd} ficha(s) ${dados?.nome || nome}${dados ? '' : ' (sem dados do Scryfall)'}`);
     fecharModal();
   },
   passar: () => {

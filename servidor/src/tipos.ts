@@ -4,10 +4,17 @@
 
 export type ZonaNome = 'grimorio' | 'mao' | 'campo' | 'cemiterio' | 'exilio' | 'comando';
 
+// Ficha (token). Nome, P/R e cor sempre existem; tipo, texto, imagem e link vêm do Scryfall
+// quando a ficha foi achada lá (é o que deixa a IA e a pessoa lerem "Treasure", "Food", "Soldier"...).
 export interface Ficha {
   nome: string;
   pt: string;
   cor: string;
+  tipo?: string;
+  texto?: string;
+  img?: string;
+  imgP?: string;
+  link?: string;
 }
 
 // Uma carta (ou ficha) em alguma zona.

@@ -86,7 +86,8 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `virar`, `desvirar` | Vira ou desvira cartas (sem `uids`, desvira todas as dele). |
 | `ajustar_vida`, `ajustar_veneno`, `dano_comandante` | Vida, veneno e dano de comandante (21 é derrota). |
 | `marcadores` | Marcadores em uma carta (+1/+1, Lealdade, Carga…). |
-| `criar_ficha`, `transformar`, `embaralhar`, `mulligan` | Fichas, cartas de duas faces, embaralhar e mulligan. |
+| `criar_ficha` | Cria fichas pelo nome oficial em inglês (`Treasure`, `Food`, `Clue`, `Soldier`…; nomes comuns em português também servem). O servidor busca a ficha real no Scryfall e ela fica com tipo, texto e imagem, que aparecem na mesa e em `ver_mesa`/`ler_carta`. Se o Scryfall não responder ou não tiver a ficha, ela é criada só com nome, P/R e cor, e a resposta avisa. |
+| `transformar`, `embaralhar`, `mulligan` | Cartas de duas faces, embaralhar e mulligan. |
 | `passar_fase`, `passar_vez` | Etapa do turno (informativa) e passar a vez. |
 | `mensagem` | Texto curto no painel da mesa. |
 
@@ -112,8 +113,8 @@ Cada jogada do Claude e cada gravação da mesa é uma requisição. A mesa mant
 ## Testes
 
 ```bash
-npm test             # 84 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
-npm run test:dev     # testes de ponta a ponta contra um "wrangler dev" de verdade
+npm test             # 94 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
+npm run test:dev     # ponta a ponta contra um "wrangler dev" de verdade + testes do JavaScript da mesa (leitura de lista, importação, fichas) com um Scryfall simulado
 npm run tipos        # confere os tipos (TypeScript)
 ```
 

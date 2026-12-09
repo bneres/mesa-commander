@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import * as L from './logica';
 import { ErroJogo } from './logica';
+import { buscarFicha } from './scryfall';
 import type { Cartas, Estado, Mesa, Ator } from './tipos';
 
 // O que as ferramentas precisam do Durable Object.
@@ -21,7 +22,7 @@ const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) 
 
 Como funciona: comece sempre com ver_mesa (e ver_minha_mao para ler o texto das suas cartas). A mesa NÃO aplica regras nem controla mana: você segue as regras oficiais, paga os custos virando terrenos com "virar" e acompanha a mana que tem. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Refira-se às cartas sempre pelo uid.
 
-Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Fichas: criar_ficha. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
+Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Fichas: criar_ficha com o nome oficial em inglês (Treasure, Food, Clue, Soldier...): a ficha real é buscada no Scryfall e aparece na mesa com tipo, texto e imagem. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
 
 O que é oculto: do oponente você só vê quantas cartas ele tem na mão e no grimório. Não olhe o seu grimório a não ser quando um efeito mandar (buscar_no_grimorio, olhar_topo).
 
@@ -155,14 +156,18 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ uid, tipo, delta }) => jogada((m, a) => L.marcadores(m, a, uid, tipo, delta)));
 
   ferramenta('criar_ficha', 'Criar fichas',
-    'Cria fichas no seu campo de batalha.',
+    'Cria fichas no seu campo de batalha. Use o nome oficial da ficha em inglês ("Treasure", "Food", "Clue", "Blood", "Soldier", "Zombie"...): o servidor busca a ficha real no Scryfall e ela fica com tipo, texto e imagem, para você e a pessoa saberem o que é. Informe poder_resistencia e cor só para fichas de criatura que variam (ex.: Soldier 1/1 branca). Se o Scryfall não tiver a ficha, ela é criada só com os dados informados.',
     {
-      nome: z.string().min(1).max(40),
-      poder_resistencia: z.string().max(10).default('').describe('Ex.: "1/1". Vazio se a ficha não for criatura.'),
-      cor: z.enum(['W', 'U', 'B', 'R', 'G', 'M', 'C']).default('C').describe('W branca, U azul, B preta, R vermelha, G verde, M multicolorida, C incolor.'),
+      nome: z.string().min(1).max(40).describe('Nome oficial da ficha, ex.: "Treasure", "Food", "Clue", "Soldier", "Goblin".'),
+      poder_resistencia: z.string().max(10).default('').describe('Ex.: "1/1". Vazio se a ficha não for criatura (ou para aceitar a versão padrão).'),
+      cor: z.enum(['W', 'U', 'B', 'R', 'G', 'M', 'C']).optional().describe('W branca, U azul, B preta, R vermelha, G verde, M multicolorida, C incolor. Omita para usar a cor da ficha real.'),
       quantidade: z.number().int().min(1).max(50).default(1)
     }, {},
-    ({ nome, poder_resistencia, cor, quantidade }) => jogada((m, a) => L.criarFicha(m, a, nome, poder_resistencia ?? '', cor ?? 'C', quantidade ?? 1)));
+    async ({ nome, poder_resistencia, cor, quantidade }) => {
+      const pt = (poder_resistencia ?? '').replace(/\s/g, '');
+      const dados = await buscarFicha(nome, pt, cor ?? '');
+      return jogada((m, a) => L.criarFicha(m, a, nome, pt, cor ?? '', quantidade ?? 1, dados));
+    });
 
   ferramenta('transformar', 'Transformar carta de duas faces',
     'Vira uma carta sua de duas faces, no campo, para a outra face.',

@@ -4,7 +4,7 @@
 // Quem chama (o Durable Object) trabalha numa cópia do estado e só grava se
 // nada lançar erro, então uma jogada inválida nunca deixa a mesa pela metade.
 
-import type { Ator, CartaInfo, Estado, Inst, ItemPilha, Jogador, Mesa, ZonaNome } from './tipos';
+import type { Ator, CartaInfo, Estado, Ficha, Inst, ItemPilha, Jogador, Mesa, ZonaNome } from './tipos';
 
 // Erro "esperado": a jogada não pode ser feita. A mensagem volta ao Claude.
 export class ErroJogo extends Error {}
@@ -162,8 +162,12 @@ function descreverAlvo(m: Mesa, alvo?: string): string | undefined {
 export function cartaParaIA(m: Mesa, jog: Jogador, inst: Inst, comTexto: boolean) {
   const c = cartaDe(m, inst);
   const o: Record<string, unknown> = { uid: inst.uid, nome: nomeDe(m, inst) };
-  if (inst.ficha) { o.ficha = true; if (inst.ficha.pt) o.pt = inst.ficha.pt; }
-  else if (c) {
+  if (inst.ficha) {
+    o.ficha = true;
+    if (inst.ficha.tipo) o.tipo = inst.ficha.tipo;
+    if (inst.ficha.pt) o.pt = inst.ficha.pt;
+    if (comTexto && inst.ficha.texto) o.texto = inst.ficha.texto;
+  } else if (c) {
     if (c.custo) o.custo = c.custo;
     o.tipo = c.tipo;
     if (c.pt) o.pt = c.pt;
@@ -234,7 +238,7 @@ export function lerCarta(m: Mesa, ji: number, uid: string) {
   return { ...cartaParaIA(m, jog, a.inst, true), dono: jog.nome, zona: ZONAS[a.zona] };
 }
 
-const lista = (m: Mesa, arr: Inst[]) => arr.map(x => ({ uid: x.uid, nome: nomeDe(m, x), tipo: cartaDe(m, x)?.tipo || '' }));
+const lista = (m: Mesa, arr: Inst[]) => arr.map(x => ({ uid: x.uid, nome: nomeDe(m, x), tipo: x.ficha?.tipo || cartaDe(m, x)?.tipo || '' }));
 
 export function buscarNoGrimorio(m: Mesa, ji: number, texto: string) {
   const q = norm(texto || '');
@@ -370,19 +374,28 @@ export function marcadores(m: Mesa, ator: Ator, uid: string, tipo: string, delta
   return `${nomeDe(m, a.inst)}: ${nome} ${d > 0 ? '+' : ''}${d} (agora ${a.inst.cont[nome]}).`;
 }
 
-export function criarFicha(m: Mesa, ator: Ator, nome: string, pt: string, cor: string, quantidade: number) {
+// `dados` são os dados da ficha real no Scryfall (ver buscarFicha), se foram achados.
+// Sem eles, a ficha nasce simples, só com nome, P/R e cor.
+export function criarFicha(m: Mesa, ator: Ator, nome: string, pt: string, cor: string, quantidade: number, dados?: Ficha | null) {
   const jog = m.estado.jogadores[ator.ji];
   const qtd = limitar(quantidade, 1, 50);
-  const fichaNome = String(nome || 'Ficha').trim().slice(0, 40) || 'Ficha';
-  const poder = String(pt || '').trim().slice(0, 10);
-  const c = CORES.includes(cor) ? cor : 'C';
+  const fichaNome = String(dados?.nome || nome || 'Ficha').trim().slice(0, 40) || 'Ficha';
+  const poder = String(pt || dados?.pt || '').trim().slice(0, 10);
+  const c = CORES.includes(cor) ? cor : (dados && CORES.includes(dados.cor) ? dados.cor : 'C');
+  const ficha: Ficha = { nome: fichaNome, pt: poder, cor: c };
+  if (dados) {
+    ficha.tipo = dados.tipo; ficha.texto = dados.texto;
+    // se o Scryfall só tinha uma ficha com outro P/R, a imagem dela mostraria o P/R errado: fica sem imagem
+    if (!pt || !dados.pt || pt === dados.pt) { ficha.img = dados.img; ficha.imgP = dados.imgP; ficha.link = dados.link; }
+  }
   const uids: string[] = [];
   for (let k = 0; k < qtd; k++) {
-    const f: Inst = { uid: novoUid(), carta: null, ficha: { nome: fichaNome, pt: poder, cor: c }, virada: false, cont: {} };
+    const f: Inst = { uid: novoUid(), carta: null, ficha: { ...ficha }, virada: false, cont: {} };
     jog.zonas.campo.push(f); uids.push(f.uid);
   }
-  registrar(m.estado, ator.autor, `criou ${qtd} ficha(s) ${fichaNome}${poder ? ' ' + poder : ''}`);
-  return `Criou ${qtd} ficha(s) ${fichaNome}${poder ? ' ' + poder : ''}. uids: ${uids.join(', ')}`;
+  const resumo = `${fichaNome}${ficha.tipo ? ` (${ficha.tipo}${poder ? ' ' + poder : ''})` : poder ? ' ' + poder : ''}`;
+  registrar(m.estado, ator.autor, `criou ${qtd} ficha(s) ${resumo}`);
+  return `Criou ${qtd} ficha(s) ${resumo}${dados ? '' : ' [não achei essa ficha no Scryfall: criada só com nome, P/R e cor informados]'}. uids: ${uids.join(', ')}`;
 }
 
 export function transformar(m: Mesa, ator: Ator, uid: string) {

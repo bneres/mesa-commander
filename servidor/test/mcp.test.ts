@@ -1,6 +1,7 @@
 // Testes das ferramentas MCP, usando o cliente MCP oficial contra o Worker (workerd + Durable Object).
 import { SELF } from 'cloudflare:test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { limparMemoriaFichas } from '../src/scryfall';
 import { chamar, conectar, criarPartida, lerEstado, BASE } from './ajuda';
 import { estadoEmJogo, segredoDeExemplo } from './fixtures';
 
@@ -145,14 +146,31 @@ describe('jogadas', () => {
 
   it('marcadores e fichas', async () => {
     const { segredo, cliente } = await novaPartida('fichas');
+    limparMemoriaFichas();
+    // Scryfall de mentira: só a busca de fichas é interceptada, o resto passa direto
+    const original = globalThis.fetch;
+    const tesouro = { name: 'Treasure', type_line: 'Token Artifact — Treasure', oracle_text: '{T}, Sacrifice: Add one mana of any color.', colors: [], image_uris: { normal: 'https://img/t.jpg', small: 'https://img/t-p.jpg' } };
+    const espia = vi.spyOn(globalThis, 'fetch').mockImplementation(async (a: any, b?: any) =>
+      String(a?.url ?? a).startsWith('https://api.scryfall.com/')
+        ? new Response(JSON.stringify({ data: String(a).includes('Zombie') ? [] : [tesouro] }), { status: 200 })
+        : original(a, b));
+    const tes = await chamar(cliente, 'criar_ficha', { nome: 'Tesouro' });
+    expect(tes.erro).toBe(false);
+    expect(tes.texto).toContain('Treasure (Token Artifact — Treasure)');
+    const lida = await chamar(cliente, 'ver_mesa', {});
+    expect(lida.texto).toContain('Token Artifact — Treasure');
+    // ficha que o Scryfall não tem: cria a simples e avisa
     const f = await chamar(cliente, 'criar_ficha', { nome: 'Zumbi', poder_resistencia: '2/2', cor: 'B', quantidade: 2 });
+    espia.mockRestore();
     expect(f.erro).toBe(false);
+    expect(f.texto).toContain('não achei essa ficha no Scryfall');
     let e = (await estadoAtual(segredo)).estado;
-    expect(e.jogadores[1].zonas.campo).toHaveLength(2);
-    const uid = e.jogadores[1].zonas.campo[0].uid;
+    expect(e.jogadores[1].zonas.campo).toHaveLength(3); // 1 tesouro + 2 zumbis
+    expect(e.jogadores[1].zonas.campo[0].ficha).toMatchObject({ nome: 'Treasure', img: 'https://img/t.jpg' });
+    const uid = e.jogadores[1].zonas.campo[1].uid;
     await chamar(cliente, 'marcadores', { uid, tipo: '+1/+1', delta: 2 });
     e = (await estadoAtual(segredo)).estado;
-    expect(e.jogadores[1].zonas.campo[0].cont).toEqual({ '+1/+1': 2 });
+    expect(e.jogadores[1].zonas.campo[1].cont).toEqual({ '+1/+1': 2 });
   });
 
   it('embaralhar mantem as cartas e muda a revisao', async () => {
