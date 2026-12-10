@@ -153,8 +153,13 @@ export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: str
   else if (destino === 'fundo') jog.zonas.grimorio.push(inst);
   else jog.zonas[destino].push(inst);
 
+  // planeswalker que entra no campo começa com a lealdade da carta
+  const leal = inst.carta ? m.cartas[inst.carta]?.lealdade : null;
+  let extra = '';
+  if (destino === 'campo' && lugar.zona !== 'campo' && leal && !inst.cont?.Lealdade) { inst.cont = { ...inst.cont, Lealdade: leal }; extra = ` com ${leal} de lealdade`; }
+
   const rot = destino === 'topo' ? 'o topo do grimório' : destino === 'fundo' ? 'o fundo do grimório' : ZONAS[destino].toLowerCase();
-  return `${nomeDe(m, inst)} (${jog.nome}) → ${rot}`;
+  return `${nomeDe(m, inst)} (${jog.nome}) → ${rot}${extra}`;
 }
 
 // Descreve um alvo: se for o uid de uma carta, usa o nome dela; senão, o texto livre.
@@ -269,7 +274,14 @@ export function olharTopo(m: Mesa, ji: number, quantidade: number) {
 
 /* ---------- Jogadas (todas gravam no histórico com o autor) ---------- */
 
-export function comprar(m: Mesa, ator: Ator, quantidade: number) {
+// Quem começa não compra no primeiro turno. A mesa bloqueia a compra na etapa de compra desse turno;
+// compras por efeito de carta (Jace, Rhystic Study...) passam com efeito=true.
+export function comprar(m: Mesa, ator: Ator, quantidade: number, efeito = false) {
+  const { estado } = m;
+  const etapaDeCompra = !estado.etapa || ['desvirar', 'manutencao', 'compra'].includes(estado.etapa);
+  if (!efeito && estado.turno === 1 && estado.vez === 0 && ator.ji === estado.vez && etapaDeCompra) {
+    throw new ErroJogo('Quem começa a partida não compra carta no primeiro turno. Se esta compra é de um efeito de carta, chame comprar de novo com efeito=true.');
+  }
   const jog = m.estado.jogadores[ator.ji];
   const n = limitar(quantidade, 1, 20);
   const compradas: Inst[] = [];
@@ -288,17 +300,19 @@ export function comprar(m: Mesa, ator: Ator, quantidade: number) {
 // Joga uma carta da mão (ou o comandante, que sai da zona de comando)
 export function jogarCarta(m: Mesa, ator: Ator, uid: string, destino: 'campo' | 'pilha' | 'cemiterio', alvo?: string) {
   const a = exigirCarta(m.estado, uid);
-  if (a.ji !== ator.ji || !['mao', 'comando'].includes(a.zona)) {
-    throw new ErroJogo('jogar_carta só serve para cartas da sua mão (ou do seu comandante, na zona de comando). Para outras zonas, use mover_carta.');
+  // da mão, do comando e também do cemitério e do exílio (flashback, retrace, foretell, "pode ser jogada do exílio"...)
+  if (a.ji !== ator.ji || !['mao', 'comando', 'cemiterio', 'exilio'].includes(a.zona)) {
+    throw new ErroJogo('jogar_carta serve para cartas da sua mão, da zona de comando, do seu cemitério ou do seu exílio. Para outras zonas, use mover_carta.');
   }
   const textoAlvo = destino === 'pilha' ? descreverAlvo(m, alvo) : undefined;
   const doComando = a.zona === 'comando';
   const texto = moverInterno(m, a, destino, textoAlvo);
   const imposto = a.inst.imposto || 0;
-  registrar(m.estado, ator.autor, `jogou ${texto}${textoAlvo ? ` — alvo: ${textoAlvo}` : ''}`);
+  const deOnde = a.zona === 'cemiterio' ? ' (do cemitério)' : a.zona === 'exilio' ? ' (do exílio)' : '';
+  registrar(m.estado, ator.autor, `jogou${deOnde} ${texto}${textoAlvo ? ` — alvo: ${textoAlvo}` : ''}`);
   return `${nomeDe(m, a.inst)} foi para ${ZONAS[destino].toLowerCase()}${textoAlvo ? ` com alvo ${textoAlvo}` : ''}.` +
     (doComando ? ` Imposto de comandante pago agora: +${(imposto - 1) * 2}; na próxima vez será +${imposto * 2}.` : '') +
-    (destino === 'pilha' ? ' Quando resolver, use mover_carta para levá-la ao campo ou ao cemitério.' : '');
+    (destino === 'pilha' ? ' Quando resolver, use mover_carta para levá-la ao campo ou ao cemitério' + (a.zona === 'cemiterio' ? ' (se for flashback, ao exílio)' : '') + '.' : '');
 }
 
 export function moverCarta(m: Mesa, ator: Ator, uid: string, destino: Destino) {
@@ -376,6 +390,45 @@ export function enviarParaMesa(m: Mesa, ator: Ator, uid: string, para: 'eu' | 'o
   m.estado.jogadores[destino].zonas.campo.push(a.inst);
   registrar(m.estado, ator.autor, `${nomeDe(m, a.inst)} passou para a mesa de ${m.estado.jogadores[destino].nome}`);
   return `${nomeDe(m, a.inst)} está agora na mesa de ${m.estado.jogadores[destino].nome}.`;
+}
+
+const TIPOS_PT: Record<string, string> = { criatura: 'creature', terreno: 'land', artefato: 'artifact', encantamento: 'enchantment',
+  feitico: 'sorcery', instantanea: 'instant', magica: 'instant', planeswalker: 'planeswalker', lendaria: 'legendary', batalha: 'battle' };
+
+// "Creature", "Land", "Legendary Creature", "nonland"/"não terreno" (negação), em inglês ou português.
+function casaComTipo(m: Mesa, inst: Inst, criterio: string): boolean {
+  const c = norm(criterio);
+  const neg = /^(non-?|nao |sem )/.test(c);
+  const palavra = c.replace(/^(non-?|nao |sem )/, '').trim();
+  const alvo = TIPOS_PT[palavra] || palavra;
+  const tipo = norm(inst.ficha?.tipo || (inst.carta ? m.cartas[inst.carta]?.tipo : '') || '');
+  return neg ? !tipo.includes(alvo) : tipo.includes(alvo);
+}
+
+// "Revele cartas do topo do seu grimório até revelar X": revela de cima para baixo, na ordem, até achar
+// `quantidade` cartas do tipo pedido. Opcionalmente já leva as achadas e o resto aos destinos dados
+// (resto no fundo vai em ordem aleatória). Sem destinos, só revela: use mover_carta depois. Não use comprar para isso.
+export function revelarAte(m: Mesa, ator: Ator, tipo: string, quantidade: number, destinoAchadas?: string, destinoResto?: string) {
+  if (!String(tipo || '').trim()) throw new ErroJogo('Informe o tipo procurado (ex.: "Creature", "Land", "nonland").');
+  const jog = m.estado.jogadores[ator.ji];
+  if (jog.maoOculta) throw new ErroJogo('Este jogador tem mão oculta; revele cartas à mão.');
+  const quer = limitar(quantidade, 1, 10);
+  const reveladas: Inst[] = [], achadas: Inst[] = [];
+  for (const x of jog.zonas.grimorio) {
+    reveladas.push(x);
+    if (casaComTipo(m, x, tipo) && achadas.push(x) >= quer) break;
+  }
+  const resto = reveladas.filter(x => !achadas.includes(x));
+  const descrever = (arr: Inst[]) => arr.map(x => ({ uid: x.uid, nome: nomeDe(m, x), tipo: cartaDe(m, x)?.tipo || '' }));
+  registrar(m.estado, ator.autor, `revelou do grimório até achar ${tipo}: ${reveladas.map(x => nomeDe(m, x)).join(', ') || '(grimório vazio)'}${achadas.length ? ` — achou ${achadas.map(x => nomeDe(m, x)).join(', ')}` : ' — não achou'}`);
+  const levar = (arr: Inst[], destino?: string) => { if (destino) for (const x of arr) moverInterno(m, achar(m.estado, x.uid)!, destino as Destino); };
+  if (destinoResto === 'fundo') embaralhar(resto);
+  levar(achadas, destinoAchadas); levar(resto, destinoResto);
+  return {
+    reveladas: descrever(reveladas), achadas: achadas.map(x => x.uid),
+    ...(destinoAchadas || destinoResto ? { movidas: { achadas: destinoAchadas ?? 'ficaram no grimório', resto: destinoResto ?? 'ficaram no grimório' } } : { aviso: 'As cartas reveladas continuam no topo do grimório, nessa ordem. Leve cada uma ao destino certo com mover_carta.' }),
+    ...(achadas.length < quer ? { aviso: `Só achei ${achadas.length} de ${quer} carta(s) do tipo "${tipo}": o grimório acabou.` } : {})
+  };
 }
 
 export const STATUS = ['radiacao', 'anel', 'bencao_cidade', 'monarca'] as const;

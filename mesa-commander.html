@@ -293,6 +293,9 @@ const CABECALHO = { Accept: 'application/json' };
 // "Carta // Feitiço" (virar, aventura, prepare, dividida): a face da frente é o texto antes da barra
 const faceFrontal = nome => String(nome).split(/\s+\/{1,2}\s+/)[0].trim();
 
+// Lealdade inicial vem em `loyalty` (texto; pode ser "X"): só vale se for número
+function lealdadeDe(c) { const v = c.loyalty ?? c.card_faces?.[0]?.loyalty; return v != null && /^\d+$/.test(v) ? +v : null; }
+
 // Converte a resposta do Scryfall no formato enxuto que a mesa usa
 function guardarCarta(c) {
   const f0 = c.card_faces?.[0], f1 = c.card_faces?.[1];
@@ -307,7 +310,8 @@ function guardarCarta(c) {
     imgVerso: (!c.image_uris && f1?.image_uris) ? f1.image_uris.normal : '',
     lendaria: /Legendary/.test(c.type_line || f0?.type_line || ''),
     podeComandar: /Legendary.*Creature|can be your commander/i.test((c.type_line || '') + ' ' + (c.oracle_text || '') + ' ' + (f0?.type_line || '')),
-    link: c.scryfall_uri || ''
+    link: c.scryfall_uri || '',
+    lealdade: lealdadeDe(c) // planeswalker: lealdade inicial; null nas demais
   };
   cache.cartas[c.id] = carta;
   // índice de nomes: nome inteiro, cada face e o nome "de sabor" (Universes Beyond: Final Fantasy, Marvel...)
@@ -564,8 +568,11 @@ function mover(ji, uid, destino, opc = {}) {
   } else if (destino === 'topo') jog.zonas.grimorio.unshift(inst);
   else if (destino === 'fundo') jog.zonas.grimorio.push(inst);
   else jog.zonas[destino].push(inst);
+  // planeswalker que entra no campo começa com a lealdade da carta
+  const leal = destino === 'campo' && zona !== 'campo' ? cartaDe(inst)?.lealdade : null;
+  if (leal && !inst.cont?.Lealdade) inst.cont = { ...inst.cont, Lealdade: leal };
   const rot = destino === 'topo' ? 'o topo do grimório' : destino === 'fundo' ? 'o fundo do grimório' : ZONAS[destino].toLowerCase();
-  registrar(`${jog.nome}: ${nomeDe(inst)} → ${rot}`);
+  registrar(`${jog.nome}: ${nomeDe(inst)} → ${rot}${leal ? ` com ${leal} de lealdade` : ''}`);
 }
 
 function comprar(ji, n = 1) {
@@ -608,6 +615,7 @@ function derrotado(jog) {
 // aqui, uma vez por ficha, e completa tipo, texto e imagem.
 // Preferências de tela que não fazem parte da partida
 const ui = { feedAberto: true };
+let comprarPendente = null;
 document.addEventListener('toggle', e => { if (e.target.classList?.contains('feed-det')) ui.feedAberto = e.target.open; }, true);
 const fichasTentadas = new Set();
 async function completarFichas() {
@@ -627,6 +635,26 @@ async function completarFichas() {
   }
   if (mudou) { salvar(); render(); }
 }
+// Cartas guardadas antes de existir o campo `lealdade` (planeswalkers): busca a lealdade uma vez
+const lealdadeTentada = new Set();
+async function completarLealdade() {
+  const ids = new Set();
+  const marca = x => { const c = x.carta && cache.cartas[x.carta]; if (c && c.lealdade === undefined && /Planeswalker/.test(c.tipo) && !lealdadeTentada.has(c.id)) ids.add(c.id); };
+  estado.jogadores.forEach(j => Object.values(j.zonas).forEach(z => z.forEach(marca)));
+  (estado.pilha || []).forEach(marca);
+  let mudou = false;
+  for (const id of ids) {
+    lealdadeTentada.add(id);
+    try {
+      const r = await fetch(`${API}/cards/${id}`, { headers: CABECALHO });
+      if (!r.ok) continue;
+      cache.cartas[id].lealdade = lealdadeDe(await r.json());
+      sync.enviadas.delete(id); mudou = true; // reenvia a carta ao servidor com a lealdade
+    } catch (_) { /* sem internet */ }
+    await espera(110);
+  }
+  if (mudou) salvar();
+}
 function render() {
   $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
   atualizarStatusOnline();
@@ -636,7 +664,7 @@ function render() {
       (estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : '') +
       (ia.rodando ? ` · ${esc(J(ia.ji)?.nome || 'IA')} ${ia.pergunta ? 'espera sua resposta' : 'está pensando…'}` : '');
     renderMesa();
-    completarFichas();
+    completarFichas(); completarLealdade();
     const f = $('.painel-ia .feed'); if (f) f.scrollTop = f.scrollHeight;
   }
 }
@@ -1686,7 +1714,15 @@ const acoes = {
   maoQtd: d => agir(() => { const j = J(+d.j); j.maoQtd = Math.max(0, j.maoQtd + +d.d); }),
   cmd: d => agir(() => { const j = J(+d.j); const antes = j.danoCmd[d.k] || 0; j.danoCmd[d.k] = Math.max(0, antes + +d.d); j.vida -= j.danoCmd[d.k] - antes; },
     `${J(+d.j).nome}: dano de comandante ${d.d > 0 ? '+' : ''}${d.d}`),
-  comprar: d => agir(() => comprar(+d.j), `${J(+d.j).nome} comprou 1 carta`),
+  comprar: d => {
+    // quem começa não compra no turno 1: pede confirmação (vale se a compra for de um efeito de carta)
+    if (estado.fase === 'jogo' && estado.turno === 1 && estado.vez === +d.j && (!estado.etapa || ['desvirar', 'manutencao', 'compra'].includes(estado.etapa))) {
+      comprarPendente = +d.j;
+      return modalConfirmar('Quem começa a partida não compra no primeiro turno. Comprar mesmo (efeito de carta)?', 'comprarMesmo');
+    }
+    agir(() => comprar(+d.j), `${J(+d.j).nome} comprou 1 carta`);
+  },
+  comprarMesmo: () => { const ji = comprarPendente; fecharModal(); if (ji != null) agir(() => comprar(ji), `${J(ji).nome} comprou 1 carta`); comprarPendente = null; },
   desvirarTudo: d => agir(() => J(+d.j).zonas.campo.forEach(x => { x.virada = false; }), `${J(+d.j).nome} desvirou tudo`),
   embaralhar: d => { agir(() => embaralhar(J(+d.j).zonas.grimorio), `${J(+d.j).nome} embaralhou o grimório`); if ($('#busca')) modalBusca(+d.j); },
   mulligan: d => agir(() => { const j = J(+d.j); j.zonas.grimorio.push(...j.zonas.mao); j.zonas.mao = []; embaralhar(j.zonas.grimorio); comprar(+d.j, 7); },

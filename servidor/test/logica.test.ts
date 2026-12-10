@@ -138,8 +138,8 @@ describe('jogar_carta', () => {
     expect(claude().zonas.campo[0].imposto).toBe(2);
   });
   it('recusa cartas que nao estao na sua mao', () => {
-    expect(() => L.jogarCarta(m, ator, bielan().zonas.mao[0].uid, 'campo')).toThrow(/só serve para cartas da sua mão/);
-    expect(() => L.jogarCarta(m, ator, claude().zonas.grimorio[0].uid, 'campo')).toThrow(/só serve/);
+    expect(() => L.jogarCarta(m, ator, bielan().zonas.mao[0].uid, 'campo')).toThrow(/serve para cartas da sua mão/);
+    expect(() => L.jogarCarta(m, ator, claude().zonas.grimorio[0].uid, 'campo')).toThrow(/serve para cartas/);
   });
 });
 
@@ -230,6 +230,64 @@ describe('vida, veneno, comandante e marcadores', () => {
     expect(claude().zonas.campo[0].cont['+1/+1']).toBe(-2);
     L.marcadores(m, ator, uid, 'Carga', -3);
     expect(claude().zonas.campo[0].cont['Carga']).toBe(0);
+  });
+});
+
+describe('revelar_ate, lealdade, jogar do cemiterio, compra no turno 1', () => {
+  // grimório do Claude (de cima para baixo): Swamp, Forest, Lightning Bolt, Sol Ring, Delver, Grizzly Bears
+  const topo = () => claude().zonas.grimorio.map(x => L.nomeDe(m, x));
+  it('revela ate achar o tipo, sem passar pela mao, e deixa as cartas no topo', () => {
+    const r = L.revelarAte(m, ator, 'Instant', 1) as any;
+    expect(r.reveladas.map((x: any) => x.nome)).toEqual(['Swamp', 'Forest', 'Lightning Bolt']);
+    expect(r.achadas).toHaveLength(1);
+    expect(claude().zonas.mao).toHaveLength(5); // nada foi comprado
+    expect(topo()[0]).toBe('Swamp');
+    expect(m.estado.log[0]).toContain('revelou do grimório até achar Instant');
+  });
+  it('com destinos: achada vai para a mao e o resto para o fundo; aceita negacao e portugues', () => {
+    const r = L.revelarAte(m, ator, 'nonland', 1, 'mao', 'fundo') as any;
+    expect(r.reveladas).toHaveLength(3);
+    expect(claude().zonas.mao.map(x => L.nomeDe(m, x))).toContain('Lightning Bolt');
+    expect(topo()).toHaveLength(5);
+    expect(topo().slice(0, 3)).toEqual(['Sol Ring', 'Delver of Secrets // Insectile Aberration', 'Grizzly Bears']);
+    expect(topo().slice(3).sort()).toEqual(['Forest', 'Swamp']);
+    const r2 = L.revelarAte(m, ator, 'criatura', 1) as any;
+    expect(r2.reveladas.at(-1).nome).toBe('Delver of Secrets // Insectile Aberration');
+  });
+  it('avisa quando o grimorio acaba sem achar', () => {
+    const r = L.revelarAte(m, ator, 'Planeswalker', 1) as any;
+    expect(r.achadas).toEqual([]);
+    expect(r.aviso).toMatch(/grimório acabou/);
+    expect(() => L.revelarAte(m, ator, '  ', 1)).toThrow(/tipo/);
+  });
+  it('planeswalker entra com a lealdade da carta (so se nao tiver marcador)', () => {
+    m.cartas['c-jace'] = { id: 'c-jace', nome: 'Jace', tipo: 'Legendary Planeswalker — Jace', custo: '{2}{U}{U}', texto: '', pt: '', lealdade: 4 };
+    claude().zonas.mao.push({ uid: 'jace1', carta: 'c-jace', virada: false, cont: {} });
+    expect(L.jogarCarta(m, ator, 'jace1', 'campo')).toBeTruthy();
+    expect(claude().zonas.campo[0].cont).toEqual({ Lealdade: 4 });
+    expect(m.estado.log[0]).toContain('com 4 de lealdade');
+  });
+  it('jogar_carta aceita cemiterio e exilio (flashback, foretell)', () => {
+    const bolt = uidNaMao('Lightning Bolt');
+    L.moverCarta(m, ator, bolt, 'cemiterio');
+    expect(L.jogarCarta(m, ator, bolt, 'pilha', 'o oponente')).toMatch(/flashback/);
+    expect(m.estado.log[0]).toContain('jogou (do cemitério)');
+    const urso = uidNaMao('Grizzly Bears');
+    L.moverCarta(m, ator, urso, 'exilio');
+    L.jogarCarta(m, ator, urso, 'campo');
+    expect(claude().zonas.campo.map(x => x.uid)).toContain(urso);
+    expect(() => L.jogarCarta(m, ator, 'inexistente', 'campo')).toThrow(/uid/);
+  });
+  it('quem comeca nao compra no turno 1 (salvo efeito de carta)', () => {
+    // a regra vale para quem tem a vez 0 no turno 1: põe o Claude como jogador 0
+    const j0 = m.estado.jogadores[0], j1 = m.estado.jogadores[1];
+    m.estado.jogadores = [j1, j0]; m.estado.vez = 0; ator = L.criarAtor(m.estado);
+    expect(() => L.comprar(m, ator, 1)).toThrow(/não compra carta no primeiro turno/);
+    expect(() => L.comprar(m, ator, 1, true)).not.toThrow();
+    m.estado.etapa = 'principal1'; // fase principal: pode ser efeito
+    expect(() => L.comprar(m, ator, 1)).not.toThrow();
+    m.estado.turno = 2;
+    expect(() => L.comprar(m, ator, 1)).not.toThrow();
   });
 });
 

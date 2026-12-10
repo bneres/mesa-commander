@@ -108,11 +108,24 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   /* ----- Jogadas ----- */
   ferramenta('comprar', 'Comprar cartas',
     'Compra cartas do topo do seu grimório para a sua mão e mostra quais vieram.',
-    { quantidade: z.number().int().min(1).max(20).default(1).describe('Quantas cartas comprar (padrão 1).') }, {},
-    ({ quantidade }) => jogada((m, a) => L.comprar(m, a, quantidade ?? 1)));
+    {
+      quantidade: z.number().int().min(1).max(20).default(1).describe('Quantas cartas comprar (padrão 1).'),
+      efeito: z.boolean().default(false).describe('true quando a compra vem de um efeito de carta (e não da etapa de compra). Quem começa não compra no turno 1: sem efeito=true a mesa recusa.')
+    }, {},
+    ({ quantidade, efeito }) => jogada((m, a) => L.comprar(m, a, quantidade ?? 1, efeito ?? false)));
+
+  ferramenta('revelar_ate', 'Revelar o grimório até achar um tipo',
+    'Para efeitos "revele cartas do topo do seu grimório até revelar X" (Jhoira, Nissa, Jace −3, Borg Queen...). Revela de cima para baixo até achar `quantidade` cartas do tipo pedido, sem passar pela sua mão (não use comprar para isso). Com destino_achadas/destino_resto as cartas já são levadas aonde o efeito manda (resto no fundo vai em ordem aleatória); sem eles, ficam no topo e você as move com mover_carta. As cartas reveladas entram no histórico.',
+    {
+      tipo: z.string().min(1).max(30).describe('Tipo na linha de tipo da carta: "Creature", "Land", "Artifact", "Legendary"... ou "nonland" / "não terreno" (negação). Português também vale.'),
+      quantidade: z.number().int().min(1).max(10).default(1).describe('Quantas cartas do tipo procurar (padrão 1).'),
+      destino_achadas: z.enum(['mao', 'campo', 'cemiterio', 'exilio', 'topo', 'fundo']).optional(),
+      destino_resto: z.enum(['fundo', 'cemiterio', 'exilio', 'mao']).optional()
+    }, {},
+    ({ tipo, quantidade, destino_achadas, destino_resto }) => jogada((m, a) => L.revelarAte(m, a, tipo, quantidade ?? 1, destino_achadas, destino_resto)));
 
   ferramenta('jogar_carta', 'Jogar uma carta',
-    'Joga uma carta da sua mão (ou o comandante, da zona de comando) para o campo de batalha, para a pilha (mágicas que esperam resposta, com alvo opcional) ou direto para o cemitério. Para outras zonas ou cartas fora da mão, use mover_carta. Lembre de pagar o custo virando seus terrenos.',
+    'Joga uma carta da sua mão, do comandante (zona de comando), do seu cemitério (flashback, retrace...) ou do seu exílio (foretell, "pode jogar do exílio"...) para o campo de batalha, para a pilha (mágicas que esperam resposta, com alvo opcional) ou direto para o cemitério. Cartas de outras zonas: mover_carta. Lembre de pagar o custo virando seus terrenos.',
     {
       uid,
       destino: z.enum(['campo', 'pilha', 'cemiterio']).describe('campo: permanentes; pilha: mágicas que esperam resolver; cemiterio: mágica já resolvida ou descarte.'),

@@ -17,6 +17,8 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Revelar e passar à mesa do oponente.** No detalhe de uma carta da sua mão, "Revelar ao oponente" mostra a carta (o Claude a vê em `maoRevelada`, e você vê as cartas que ele revelar viradas para cima). No detalhe de uma permanente, "Enviar para a mesa de…" a passa ao campo do outro jogador, com marcadores e anexos. O log e as mensagens do painel do Claude podem ser minimizados.
 
+**Lealdade, flashback e primeiro turno.** Planeswalker entra no campo com a lealdade da carta (campo `loyalty` do Scryfall). O Claude pode jogar cartas do cemitério e do exílio (`jogar_carta`). Quem começa não compra no turno 1: a mesa pede confirmação (e o servidor recusa `comprar` sem `efeito=true`), porque compras por efeito de carta são permitidas.
+
 **Status.** Cada jogador tem contadores de veneno, radiação e "Anel te tenta" (0 a 4), e botões de bênção da cidade e monarca (👑, só um jogador por vez). A mesa só registra; os efeitos você aplica. O Claude usa a ferramenta `status`.
 
 **Equipar e auras.** No detalhe de uma carta do campo, "Equipar / anexar" prende a carta a outra permanente (sua ou do oponente); ela aparece junto da carta que a recebe. Se a carta que recebe sair do campo, o anexo é solto. O Claude usa a ferramenta `anexar`.

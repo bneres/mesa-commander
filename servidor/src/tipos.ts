@@ -88,6 +88,7 @@ export interface CartaInfo {
   imgVerso?: string;
   lendaria?: boolean;
   podeComandar?: boolean;
+  lealdade?: number | null; // lealdade inicial de planeswalker (campo loyalty do Scryfall)
   link?: string;
 }
 
