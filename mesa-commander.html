@@ -88,6 +88,10 @@ header .turno b{color:var(--ouro);font-weight:600}
 .ct.cor-W{background:linear-gradient(160deg,#e9e3cf,#bdb59c);color:#1d1a12}.ct.cor-U{background:linear-gradient(160deg,#3a6fa8,#1d3c5e)}
 .ct.cor-B{background:linear-gradient(160deg,#4a4248,#1b171a)}.ct.cor-R{background:linear-gradient(160deg,#b8483a,#5e1f17)}
 .ct.cor-G{background:linear-gradient(160deg,#3f8a55,#1c4528)}.ct.cor-M{background:linear-gradient(160deg,#c9a34a,#6b5320)}
+.grupo-anexo{display:flex;align-items:center;flex:none}
+.grupo-anexo>.carta:not(:last-child){margin-right:calc(var(--cw) * -.68)}
+.grupo-anexo>.carta:last-child{z-index:2}
+.anexo-tag{position:absolute;bottom:3px;left:3px;font-size:9px;background:#000b;border-radius:4px;padding:1px 4px;color:var(--ouro)}
 .ficha-tag{position:absolute;top:4px;right:4px;font-size:9px;background:#000a;border-radius:4px;padding:1px 4px;color:#fff}
 .conts{position:absolute;left:3px;bottom:3px;display:flex;flex-wrap:wrap;gap:2px;max-width:calc(100% - 6px)}
 .conts span{background:var(--ouro);color:#1b1608;font:700 12px/1 "Barlow Condensed";border-radius:4px;padding:2px 4px}
@@ -516,6 +520,20 @@ function acharInst(jog, uid) {
   }
   return null;
 }
+// Anexos (equipamento, aura...): a carta anexada guarda o uid da permanente que a recebe (inst.anexa).
+// Devolve tudo o que está anexado em `uid`, de qualquer jogador, inclusive anexos de anexos.
+function anexosDe(uid, vistos = new Set()) {
+  if (vistos.has(uid)) return [];
+  vistos.add(uid);
+  const diretos = estado.jogadores.flatMap((o, oi) => o.zonas.campo.filter(y => y.anexa === uid).map(y => [oi, y]));
+  return diretos.flatMap(([oi, y]) => [[oi, y], ...anexosDe(y.uid, vistos)]);
+}
+const temHospedeiro = inst => !!inst.anexa && estado.jogadores.some(o => o.zonas.campo.some(y => y.uid === inst.anexa));
+// A carta sai do lugar: desfaz o que estava anexado nela e a anexação dela a outra
+function soltarAnexos(inst) {
+  delete inst.anexa;
+  estado.jogadores.forEach(o => o.zonas.campo.forEach(y => { if (y.anexa === inst.uid) delete y.anexa; }));
+}
 const ordenarPool = arr => arr.sort((a, b) => nomeDe(a).localeCompare(nomeDe(b)));
 
 // Move uma carta entre zonas, cuidando de fichas, mão oculta e imposto de comandante
@@ -530,6 +548,7 @@ function mover(ji, uid, destino, opc = {}) {
     jog.zonas[zona].splice(a.idx, 1);
   }
   delete inst.dono; delete inst.alvo; // campos que só valem enquanto a carta está na pilha
+  soltarAnexos(inst);
   if (inst.ficha && destino !== 'campo') { registrar(`${jog.nome}: ficha ${inst.ficha.nome} saiu do jogo`); return; }
   if (destino !== 'campo' && destino !== 'pilha') { inst.virada = false; inst.cont = {}; inst.verso = false; }
   // conjurar o comandante (para o campo ou para a pilha) aumenta o imposto
@@ -582,6 +601,26 @@ function derrotado(jog) {
 }
 
 /* ---------- 6. Renderização ---------- */
+// Fichas sem imagem (criadas pelo servidor sem achar o Scryfall, ou antes desta versão): a mesa busca
+// aqui, uma vez por ficha, e completa tipo, texto e imagem.
+const fichasTentadas = new Set();
+async function completarFichas() {
+  const pend = new Map();
+  for (const j of estado.jogadores) for (const x of j.zonas.campo) {
+    const f = x.ficha; if (!f || f.img || f.tipo) continue;
+    const k = `${norm(f.nome)}|${f.pt}`; if (!fichasTentadas.has(k)) pend.set(k, f);
+  }
+  let mudou = false;
+  for (const [k, f] of pend) {
+    fichasTentadas.add(k);
+    const d = await buscarFicha(f.nome, f.pt, '');
+    if (!d) continue;
+    for (const j of estado.jogadores) for (const x of j.zonas.campo) {
+      if (x.ficha && !x.ficha.img && !x.ficha.tipo && `${norm(x.ficha.nome)}|${x.ficha.pt}` === k) { x.ficha = montarFicha(x.ficha.nome, x.ficha.pt, x.ficha.cor, d); mudou = true; }
+    }
+  }
+  if (mudou) { salvar(); render(); }
+}
 function render() {
   $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
   atualizarStatusOnline();
@@ -591,6 +630,7 @@ function render() {
       (estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : '') +
       (ia.rodando ? ` · ${esc(J(ia.ji)?.nome || 'IA')} ${ia.pergunta ? 'espera sua resposta' : 'está pensando…'}` : '');
     renderMesa();
+    completarFichas();
     const f = $('.painel-ia .feed'); if (f) f.scrollTop = f.scrollHeight;
   }
 }
@@ -682,8 +722,14 @@ function htmlJogador(ji) {
       <span class="cnt"><button data-a="cmd" data-j="${ji}" data-k="${esc(k)}" data-d="-1">−</button><span class="num" style="color:${v >= 21 ? 'var(--perigo)' : 'inherit'}">${v}</span><button data-a="cmd" data-j="${ji}" data-k="${esc(k)}" data-d="1">+</button></span></div>`;
   })).join('');
   const campo = jog.zonas.campo;
-  const naoTerrenos = campo.filter(x => !ehTerreno(x)), terrenos = campo.filter(ehTerreno);
-  const lista = (arr, vazio) => arr.length ? arr.map(x => htmlCarta(ji, x, { girar: true })).join('') : `<span class="vazio">${vazio}</span>`;
+  const livres = campo.filter(x => !temHospedeiro(x)); // anexos aparecem junto da carta que os recebe
+  const naoTerrenos = livres.filter(x => !ehTerreno(x)), terrenos = livres.filter(ehTerreno);
+  const cartaComAnexos = x => {
+    const an = anexosDe(x.uid);
+    const host = htmlCarta(ji, x, { girar: true });
+    return an.length ? `<div class="grupo-anexo">${an.map(([oi, y]) => htmlCarta(oi, y, { girar: true })).join('')}${host}</div>` : host;
+  };
+  const lista = (arr, vazio) => arr.length ? arr.map(cartaComAnexos).join('') : `<span class="vazio">${vazio}</span>`;
   const maoQtd = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
   return `<section class="jog ${estado.vez === ji ? 'ativo' : ''}" aria-label="Mesa de ${esc(jog.nome)}">
     <div class="info">
@@ -748,6 +794,18 @@ function abrirModal(html) { $('#modal').innerHTML = `<div class="fundo" data-a="
 function fecharModal() { $('#modal').innerHTML = ''; }
 const btFechar = '<button class="min" data-a="fechar" aria-label="Fechar">Fechar</button>';
 
+// Bloco "Equipar / anexar" do detalhe da carta no campo
+function htmlAnexar(ji, inst) {
+  const proibidos = new Set([inst.uid, ...anexosDe(inst.uid).map(([, y]) => y.uid)]); // não anexa em si nem em quem está anexado nela
+  const opcoes = estado.jogadores.flatMap(o => o.zonas.campo.filter(y => !proibidos.has(y.uid)).map(y => `<option value="${y.uid}"${y.uid === inst.anexa ? ' selected' : ''}>${esc(nomeDe(y))} · ${esc(o.nome)}</option>`));
+  const host = inst.anexa && estado.jogadores.flatMap(o => o.zonas.campo).find(y => y.uid === inst.anexa);
+  const filhos = anexosDe(inst.uid).filter(([, y]) => y.anexa === inst.uid).map(([, y]) => nomeDe(y));
+  return `<div class="grupo"><span class="t">Equipar / anexar</span>
+    ${host ? `<div class="sutil">Anexada a <b>${esc(nomeDe(host))}</b></div>` : ''}
+    ${filhos.length ? `<div class="sutil">Anexado nela: ${esc(filhos.join(', '))}</div>` : ''}
+    ${opcoes.length ? `<div class="acoes"><select id="selAnexo">${opcoes.join('')}</select><button data-a="anexar" data-j="${ji}" data-u="${inst.uid}">Anexar</button>${host ? `<button data-a="desanexar" data-j="${ji}" data-u="${inst.uid}">Desanexar</button>` : ''}</div>` : '<div class="sutil">Nenhuma outra permanente no campo.</div>'}
+  </div>`;
+}
 function modalCarta(ji, uid) {
   const jog = J(ji); const a = acharInst(jog, uid); if (!a) return fecharModal();
   const { inst, zona } = a; const c = cartaDe(inst);
@@ -767,6 +825,7 @@ function modalCarta(ji, uid) {
       <div style="display:grid;gap:12px;align-content:start">
         <div class="sutil">${esc(ZONAS[zona])} de ${esc(jog.nome)}${inst.imposto ? ` · imposto de comandante +${inst.imposto * 2}` : ''}</div>
         ${c ? `<div><b>${esc(c.tipo)}</b>${c.pt ? ` · ${esc(c.pt)}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : `<div><b>${esc(inst.ficha.tipo || 'Ficha')}</b>${inst.ficha.pt ? ' · ' + esc(inst.ficha.pt) : ''}</div>${inst.ficha.texto ? `<div class="oracle">${esc(inst.ficha.texto)}</div>` : ''}`}
+        ${zona === 'campo' ? htmlAnexar(ji, inst) : ''}
         ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${c?.imgVerso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>
           <div class="grupo"><span class="t">Marcadores</span><div class="linhas">${contadores}</div></div>` : ''}
         <div class="grupo"><span class="t">Mover para</span><div class="acoes">${destinos.map(d => `<button data-a="mover" data-j="${ji}" data-u="${uid}" data-d="${d}">${rot[d]}</button>`).join('')}</div></div>
@@ -904,6 +963,9 @@ function cartaParaIA(jog, inst, comTexto) {
   }
   if (inst.virada) o.virada = true;
   if (inst.verso) o.transformada = true;
+  if (inst.anexa) { const h = acharEmQualquer(inst.anexa); o.anexadaA = { uid: inst.anexa, nome: h ? nomeDe(h.inst) : '?' }; }
+  const filhos = estado.jogadores.flatMap(x => x.zonas.campo).filter(y => y.anexa === inst.uid).map(y => ({ uid: y.uid, nome: nomeDe(y) }));
+  if (filhos.length) o.anexos = filhos;
   const m = Object.entries(inst.cont || {}).filter(([, v]) => v);
   if (m.length) o.marcadores = Object.fromEntries(m);
   if (!inst.ficha && jog.comandantes.includes(inst.carta)) {
@@ -978,6 +1040,7 @@ const FERRAMENTAS_IA = [
     { uid: tUid, tipo: { type: 'string', enum: ['+1/+1', 'Lealdade', 'Carga', 'Outro'] }, delta: { type: 'integer' } }),
   ferramenta('criar_ficha', 'Cria fichas no seu campo. Use o nome oficial em inglês da ficha (Treasure, Food, Clue, Blood, Soldier, Zombie…): a mesa busca a ficha real no Scryfall, com tipo, texto e imagem. Se não achar, cria uma ficha simples com os dados informados.',
     { nome: { type: 'string' }, poder_resistencia: { type: 'string', description: 'Ex.: 1/1. Texto vazio se não for criatura.' }, cor: { type: 'string', enum: ['W', 'U', 'B', 'R', 'G', 'M', 'C'] }, quantidade: { type: 'integer' } }),
+  ferramenta('anexar', 'Anexa uma permanente sua no campo (equipamento, aura...) a outra permanente do campo, sua ou do oponente. Sem alvo_uid, desanexa.', { uid: tUid, alvo_uid: { type: 'string', description: 'uid de quem recebe o anexo; omita para desanexar.' } }),
   ferramenta('transformar', 'Vira uma carta de duas faces sua, no campo, para a outra face.', { uid: tUid }),
   ferramenta('embaralhar', 'Embaralha o seu grimório.'),
   ferramenta('mulligan', 'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. Depois mande para o fundo, com mover_carta, uma carta para cada mulligan feito além do primeiro (no Commander o primeiro é grátis).'),
@@ -986,7 +1049,7 @@ const FERRAMENTAS_IA = [
     { resumo: { type: 'string', description: 'Uma ou duas frases para o oponente.' }, passar_vez: { type: 'boolean' } })
 ];
 // Ferramentas que mudam a mesa (aparecem no painel como ação)
-const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'transformar', 'embaralhar', 'mulligan']);
+const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'anexar', 'transformar', 'embaralhar', 'mulligan']);
 
 function acharEmQualquer(uid) {
   for (let i = 0; i < estado.jogadores.length; i++) {
@@ -1077,6 +1140,18 @@ async function executarFerramenta(ji, nome, ent) {
       agir(() => { for (let k = 0; k < qtd; k++) { const f = { uid: novoUid(), carta: null, ficha: montarFicha(ent.nome, pt, cor, dados), virada: false, cont: {} }; eu.zonas.campo.push(f); criadas.push(f.uid); } },
         `${eu.nome} criou ${qtd} ficha(s) ${fichaNome}`);
       return ok(`Criou ${qtd} ficha(s) ${fichaNome}${dados ? ` (${dados.tipo}${dados.pt ? ' ' + dados.pt : ''})` : ' (sem dados do Scryfall)'}. uids: ${criadas.join(', ')}`);
+    }
+    case 'anexar': {
+      const a = noCampo(ent.uid); if (!a || a.ji !== ji) return erro('Essa carta não é sua ou não está no campo.');
+      if (!ent.alvo_uid) {
+        if (!a.inst.anexa) return erro(`${nomeDe(a.inst)} não está anexada a nada.`);
+        agir(() => { delete a.inst.anexa; }, `${eu.nome} desanexou ${nomeDe(a.inst)}`);
+        return ok(`${nomeDe(a.inst)} desanexada.`);
+      }
+      const h = noCampo(ent.alvo_uid); if (!h) return erro('O alvo não está no campo.');
+      if (h.inst.uid === a.inst.uid || h.inst.anexa === a.inst.uid) return erro('Anexo inválido (a carta ficaria anexada a si mesma).');
+      agir(() => { a.inst.anexa = h.inst.uid; }, `${eu.nome} anexou ${nomeDe(a.inst)} a ${nomeDe(h.inst)}`);
+      return ok(`${nomeDe(a.inst)} anexada a ${nomeDe(h.inst)}.`);
     }
     case 'transformar': {
       const a = noCampo(ent.uid); if (!a || a.ji !== ji) return erro('Essa carta não é sua ou não está no campo.');
@@ -1564,6 +1639,17 @@ const acoes = {
     `${J(+d.j).nome} fez mulligan (mande as cartas extras para o fundo pelo detalhe da carta)`),
   buscar: d => modalBusca(+d.j),
   ficha: d => modalFicha(+d.j),
+  anexar: d => {
+    const a = acharInst(J(+d.j), d.u), alvo = $('#selAnexo')?.value; if (!a || !alvo) return;
+    const h = estado.jogadores.flatMap(o => o.zonas.campo).find(y => y.uid === alvo); if (!h) return;
+    agir(() => { a.inst.anexa = alvo; }, `${J(+d.j).nome}: ${nomeDe(a.inst)} anexada a ${nomeDe(h)}`);
+    modalCarta(+d.j, d.u);
+  },
+  desanexar: d => {
+    const a = acharInst(J(+d.j), d.u); if (!a) return;
+    agir(() => { delete a.inst.anexa; }, `${J(+d.j).nome}: ${nomeDe(a.inst)} desanexada`);
+    modalCarta(+d.j, d.u);
+  },
   atalhoFicha: d => { $('#fNome').value = d.n; $('#fPt').value = d.pt; $('#fCor').value = ''; },
   criarFicha: async d => {
     const nome = $('#fNome').value.trim(), pt = $('#fPt').value.trim().replace(/\s/g, ''), cor = $('#fCor').value;

@@ -117,6 +117,12 @@ function exigirCarta(estado: Estado, uid: string): Lugar {
 
 const ordenarPool = (m: Mesa, arr: Inst[]) => arr.sort((a, b) => nomeDe(m, a).localeCompare(nomeDe(m, b)));
 
+// Uma carta que sai do lugar solta o que estava anexado nela e deixa de estar anexada a alguém.
+function soltarAnexos(estado: Estado, inst: Inst) {
+  delete inst.anexa;
+  for (const j of estado.jogadores) for (const x of j.zonas.campo) if (x.anexa === inst.uid) delete x.anexa;
+}
+
 export type Destino = ZonaNome | 'topo' | 'fundo' | 'pilha';
 
 // Move uma carta entre zonas cuidando de fichas, mão oculta, imposto de comandante e pilha.
@@ -129,6 +135,7 @@ export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: str
   else jog.zonas[lugar.zona].splice(lugar.idx, 1);
   // a carta deixa de ser "item da pilha": tira os campos extras
   delete (inst as Partial<ItemPilha>).dono; delete (inst as Partial<ItemPilha>).alvo;
+  soltarAnexos(estado, inst); // sair do campo desfaz os anexos (da carta e dos que estavam nela)
 
   if (inst.ficha && destino !== 'campo') return `ficha ${inst.ficha.nome} saiu do jogo`;
   if (destino !== 'campo' && destino !== 'pilha') { inst.virada = false; inst.cont = {}; inst.verso = false; }
@@ -175,6 +182,9 @@ export function cartaParaIA(m: Mesa, jog: Jogador, inst: Inst, comTexto: boolean
   }
   if (inst.virada) o.virada = true;
   if (inst.verso) o.transformada = true;
+  if (inst.anexa) { const h = achar(m.estado, inst.anexa); o.anexadaA = { uid: inst.anexa, nome: h ? nomeDe(m, h.inst) : '?' }; }
+  const anexos = m.estado.jogadores.flatMap(j => j.zonas.campo).filter(x => x.anexa === inst.uid).map(x => ({ uid: x.uid, nome: nomeDe(m, x) }));
+  if (anexos.length) o.anexos = anexos;
   const marc = Object.entries(inst.cont || {}).filter(([, v]) => v);
   if (marc.length) o.marcadores = Object.fromEntries(marc);
   if (!inst.ficha && inst.carta && jog.comandantes.includes(inst.carta)) {
@@ -396,6 +406,25 @@ export function criarFicha(m: Mesa, ator: Ator, nome: string, pt: string, cor: s
   const resumo = `${fichaNome}${ficha.tipo ? ` (${ficha.tipo}${poder ? ' ' + poder : ''})` : poder ? ' ' + poder : ''}`;
   registrar(m.estado, ator.autor, `criou ${qtd} ficha(s) ${resumo}`);
   return `Criou ${qtd} ficha(s) ${resumo}${dados ? '' : ' [não achei essa ficha no Scryfall: criada só com nome, P/R e cor informados]'}. uids: ${uids.join(', ')}`;
+}
+
+// Anexa uma permanente sua (equipamento, aura...) a outra permanente do campo, de qualquer jogador.
+// Sem alvo, desanexa. A mesa não confere se a regra permite: é com você.
+export function anexar(m: Mesa, ator: Ator, uid: string, alvo?: string) {
+  const a = exigirNoCampo(m, uid);
+  if (a.ji !== ator.ji) throw new ErroJogo('Você só anexa permanentes suas.');
+  if (!alvo) {
+    if (!a.inst.anexa) throw new ErroJogo(`${nomeDe(m, a.inst)} não está anexada a nada.`);
+    delete a.inst.anexa;
+    registrar(m.estado, ator.autor, `desanexou ${nomeDe(m, a.inst)}`);
+    return `${nomeDe(m, a.inst)} desanexada.`;
+  }
+  const h = exigirNoCampo(m, alvo);
+  if (h.inst.uid === a.inst.uid) throw new ErroJogo('Uma carta não se anexa a si mesma.');
+  if (h.inst.anexa === a.inst.uid) throw new ErroJogo('Essa permanente está anexada à carta que você quer anexar nela.');
+  a.inst.anexa = h.inst.uid;
+  registrar(m.estado, ator.autor, `anexou ${nomeDe(m, a.inst)} a ${nomeDe(m, h.inst)}`);
+  return `${nomeDe(m, a.inst)} anexada a ${nomeDe(m, h.inst)} (${m.estado.jogadores[h.ji].nome}).`;
 }
 
 export function transformar(m: Mesa, ator: Ator, uid: string) {

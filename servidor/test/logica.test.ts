@@ -233,6 +233,37 @@ describe('vida, veneno, comandante e marcadores', () => {
   });
 });
 
+describe('anexar (equipar e auras)', () => {
+  const campoDaIA = () => claude().zonas.campo;
+  const poeNoCampo = (nome: string) => { const u = uidNaMao(nome); L.jogarCarta(m, ator, u, 'campo'); return u; };
+
+  it('anexa a outra permanente, aparece nos dois lados para a IA e desanexa', () => {
+    const urso = poeNoCampo('Grizzly Bears'), sol = poeNoCampo('Forest');
+    expect(L.anexar(m, ator, sol, urso)).toMatch(/anexada a Grizzly Bears/);
+    const v = L.visaoParaIA(m, ator.ji) as any;
+    const noUrso = v.voce.campo.find((x: any) => x.uid === urso), noSol = v.voce.campo.find((x: any) => x.uid === sol);
+    expect(noSol.anexadaA).toEqual({ uid: urso, nome: 'Grizzly Bears' });
+    expect(noUrso.anexos).toEqual([{ uid: sol, nome: 'Forest' }]);
+    expect(L.anexar(m, ator, sol)).toMatch(/desanexada/);
+    expect(campoDaIA().find(x => x.uid === sol)!.anexa).toBeUndefined();
+  });
+  it('quando o hospedeiro sai do campo, o anexo fica solto no campo', () => {
+    const urso = poeNoCampo('Grizzly Bears'), sol = poeNoCampo('Forest');
+    L.anexar(m, ator, sol, urso);
+    L.moverInterno(m, L.achar(m.estado, urso)!, 'cemiterio');
+    expect(campoDaIA().map(x => x.uid)).toEqual([sol]);
+    expect(campoDaIA()[0].anexa).toBeUndefined();
+  });
+  it('recusa anexar a si mesma, em ciclo, carta de outro jogador ou fora do campo', () => {
+    const urso = poeNoCampo('Grizzly Bears'), sol = poeNoCampo('Forest');
+    expect(() => L.anexar(m, ator, sol, sol)).toThrow(/a si mesma/);
+    L.anexar(m, ator, sol, urso);
+    expect(() => L.anexar(m, ator, urso, sol)).toThrow(/anexada à carta/);
+    expect(() => L.anexar(m, ator, uidNaMao('Lightning Bolt'), urso)).toThrow(/não está no campo/);
+    expect(() => L.anexar(m, ator, urso)).toThrow(/não está anexada/);
+  });
+});
+
 describe('fichas, transformar, embaralhar, mulligan', () => {
   it('cria fichas no campo, com cor valida', () => {
     L.criarFicha(m, ator, 'Soldado', '1/1', 'W', 3);

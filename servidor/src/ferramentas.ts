@@ -22,7 +22,7 @@ const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) 
 
 Como funciona: comece sempre com ver_mesa (e ver_minha_mao para ler o texto das suas cartas). A mesa NÃO aplica regras nem controla mana: você segue as regras oficiais, paga os custos virando terrenos com "virar" e acompanha a mana que tem. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Refira-se às cartas sempre pelo uid.
 
-Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Fichas: criar_ficha com o nome oficial em inglês (Treasure, Food, Clue, Soldier...): a ficha real é buscada no Scryfall e aparece na mesa com tipo, texto e imagem. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
+Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Equipar e auras: anexar (a mesa mostra a carta junto da outra). Fichas: criar_ficha com o nome oficial em inglês (Treasure, Food, Clue, Soldier...): a ficha real é buscada no Scryfall e aparece na mesa com tipo, texto e imagem. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
 
 O que é oculto: do oponente você só vê quantas cartas ele tem na mão e no grimório. Não olhe o seu grimório a não ser quando um efeito mandar (buscar_no_grimorio, olhar_topo).
 
@@ -168,6 +168,11 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
       const dados = await buscarFicha(nome, pt, cor ?? '');
       return jogada((m, a) => L.criarFicha(m, a, nome, pt, cor ?? '', quantidade ?? 1, dados));
     });
+
+  ferramenta('anexar', 'Anexar equipamento ou aura',
+    'Anexa uma permanente sua no campo (equipamento, aura...) a outra permanente do campo, sua ou do oponente, para pagar o equipar ou conjurar uma aura. Sem alvo_uid, desanexa. A mesa mostra a carta anexada junto da outra; ao sair do campo, a anexação se desfaz (e uma aura sem alvo você leva ao cemitério).',
+    { uid, alvo_uid: z.string().min(1).optional().describe('uid da permanente que recebe o anexo. Omita para desanexar.') }, {},
+    ({ uid, alvo_uid }) => jogada((m, a) => L.anexar(m, a, uid, alvo_uid)));
 
   ferramenta('transformar', 'Transformar carta de duas faces',
     'Vira uma carta sua de duas faces, no campo, para a outra face.',

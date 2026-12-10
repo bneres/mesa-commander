@@ -71,7 +71,7 @@ export async function buscarFicha(nome: string, pt = '', cor = '', buscar: Busca
   if (guardada) return guardada;
   try {
     for (const estrito of pt || cor ? [true, false] : [false]) {
-      const r = await buscar(consultaFicha(oficial, pt, cor, estrito), { headers: CABECALHOS, signal: AbortSignal.timeout(4000) });
+      const r = await buscar(consultaFicha(oficial, pt, cor, estrito), { headers: CABECALHOS, signal: AbortSignal.timeout(6000) });
       if (!r.ok) continue;
       const c = melhorFicha(((await r.json()) as { data?: CartaScryfall[] }).data || [], pt, cor);
       if (c) {

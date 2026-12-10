@@ -13,7 +13,9 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Importação de decks.** Cole a lista como vem do Moxfield, Archidekt ou Arena, sem editar nada: cartas de dois nomes (virar, aventura, *prepare*, divididas, Universes Beyond), `(SET) número`, `*F*` de foil e `SB:`/`MB:` são entendidos. A busca vai em lotes (impressão exata quando a lista traz o set e o número), e o que não for achado tenta de novo pelo nome inteiro, pela face da frente e pelo nome "de sabor". Fichas e emblemas que vierem na lista ficam de fora do baralho.
 
-**Fichas.** "Criar ficha" busca a ficha real no Scryfall na hora, durante a partida (Tesouro, Comida, Pista, Soldado 1/1…), com imagem, tipo e texto, sem precisar importar nada antes. Sem internet, a mesa cria uma ficha simples.
+**Fichas.** "Criar ficha" busca a ficha real no Scryfall na hora, durante a partida (Tesouro, Comida, Pista, Soldado 1/1…), com imagem, tipo e texto, sem precisar importar nada antes. Sem internet, a mesa cria uma ficha simples. Fichas que ficaram sem imagem (por exemplo, criadas pelo Claude quando o servidor não achou a ficha) são completadas pela própria mesa.
+
+**Equipar e auras.** No detalhe de uma carta do campo, "Equipar / anexar" prende a carta a outra permanente (sua ou do oponente); ela aparece junto da carta que a recebe. Se a carta que recebe sair do campo, o anexo é solto. O Claude usa a ferramenta `anexar`.
 
 ## Jogar contra a IA
 
