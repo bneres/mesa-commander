@@ -216,6 +216,8 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
   // partes comuns aos dois lados da mesa (tudo que é público)
   const publico = (jog: Jogador) => ({
     nome: jog.nome, vida: jog.vida, veneno: jog.veneno,
+    radiacao: jog.radiacao || 0, tentacoesDoAnel: jog.anel || 0, bencaoDaCidade: !!jog.bencao,
+    monarca: estado.monarca === estado.jogadores.indexOf(jog),
     danoDeComandanteRecebido: danoCmdRecebido(m, jog),
     cartasNoGrimorio: jog.maoOculta ? Math.max(0, jog.zonas.grimorio.length - jog.maoQtd) : jog.zonas.grimorio.length,
     zonaDeComando: jog.zonas.comando.map(x => cartaParaIA(m, jog, x, comTexto)),
@@ -349,6 +351,32 @@ export function ajustarVeneno(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', delt
   registrar(m.estado, ator.autor, `${alvo.nome}: veneno ${d > 0 ? '+' : ''}${d} (agora ${alvo.veneno})`);
   const der = derrotado(alvo);
   return `${alvo.nome}: veneno ${d > 0 ? '+' : ''}${d}, agora ${alvo.veneno}.` + (der ? ` ATENÇÃO: ${alvo.nome} está derrotado (${der}).` : '');
+}
+
+export const STATUS = ['radiacao', 'anel', 'bencao_cidade', 'monarca'] as const;
+export type Status = typeof STATUS[number];
+
+// Radiação e tentações do Anel usam delta; bênção da cidade e monarca usam ativo (true/false).
+// O monarca é um só: tornar alguém monarca tira de quem era.
+export function ajustarStatus(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', status: Status, delta?: number, ativo?: boolean) {
+  const ji = quem === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji);
+  const alvo = m.estado.jogadores[ji];
+  let texto: string;
+  if (status === 'radiacao' || status === 'anel') {
+    const d = Math.trunc(Number(delta)) || 0;
+    if (!d) throw new ErroJogo(`${status} precisa de "delta" inteiro diferente de zero.`);
+    if (status === 'radiacao') { alvo.radiacao = Math.max(0, (alvo.radiacao || 0) + d); texto = `radiação ${d > 0 ? '+' : ''}${d} (agora ${alvo.radiacao})`; }
+    else { alvo.anel = limitar((alvo.anel || 0) + d, 0, 4); texto = `tentações do Anel: ${alvo.anel}`; }
+  } else {
+    if (typeof ativo !== 'boolean') throw new ErroJogo(`${status} precisa de "ativo" (true ou false).`);
+    if (status === 'bencao_cidade') { alvo.bencao = ativo; texto = `bênção da cidade ${ativo ? 'ganha' : 'perdida'}`; }
+    else {
+      if (ativo) m.estado.monarca = ji; else if (m.estado.monarca === ji) m.estado.monarca = null;
+      texto = ativo ? 'agora é o monarca' : 'deixou de ser o monarca';
+    }
+  }
+  registrar(m.estado, ator.autor, `${alvo.nome}: ${texto}`);
+  return `${alvo.nome}: ${texto}.`;
 }
 
 // Dano de combate causado por um comandante: soma no dano de comandante de quem recebe

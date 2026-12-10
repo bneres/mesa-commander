@@ -233,6 +233,34 @@ describe('vida, veneno, comandante e marcadores', () => {
   });
 });
 
+describe('status: radiacao, Anel, bencao da cidade e monarca', () => {
+  it('radiacao e Anel somam (Anel vai de 0 a 4) e aparecem para a IA', () => {
+    L.ajustarStatus(m, ator, 'eu', 'radiacao', 3);
+    L.ajustarStatus(m, ator, 'oponente', 'radiacao', -2);
+    for (let i = 0; i < 6; i++) L.ajustarStatus(m, ator, 'eu', 'anel', 1);
+    expect(claude().radiacao).toBe(3);
+    expect(bielan().radiacao).toBe(0);
+    expect(claude().anel).toBe(4);
+    const v = L.visaoParaIA(m, 1) as any;
+    expect(v.voce).toMatchObject({ radiacao: 3, tentacoesDoAnel: 4, bencaoDaCidade: false, monarca: false });
+  });
+  it('so existe um monarca; a bencao e por jogador', () => {
+    L.ajustarStatus(m, ator, 'eu', 'monarca', undefined, true);
+    L.ajustarStatus(m, ator, 'oponente', 'monarca', undefined, true);
+    expect(m.estado.monarca).toBe(0);
+    L.ajustarStatus(m, ator, 'eu', 'monarca', undefined, false); // não era monarca: nada muda
+    expect(m.estado.monarca).toBe(0);
+    L.ajustarStatus(m, ator, 'oponente', 'monarca', undefined, false);
+    expect(m.estado.monarca).toBeNull();
+    L.ajustarStatus(m, ator, 'eu', 'bencao_cidade', undefined, true);
+    expect((L.visaoParaIA(m, 1) as any).voce.bencaoDaCidade).toBe(true);
+  });
+  it('exige delta ou ativo conforme o status', () => {
+    expect(() => L.ajustarStatus(m, ator, 'eu', 'radiacao')).toThrow(/delta/);
+    expect(() => L.ajustarStatus(m, ator, 'eu', 'monarca')).toThrow(/ativo/);
+  });
+});
+
 describe('anexar (equipar e auras)', () => {
   const campoDaIA = () => claude().zonas.campo;
   const poeNoCampo = (nome: string) => { const u = uidNaMao(nome); L.jogarCarta(m, ator, u, 'campo'); return u; };

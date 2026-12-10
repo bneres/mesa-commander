@@ -22,7 +22,7 @@ const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) 
 
 Como funciona: comece sempre com ver_mesa (e ver_minha_mao para ler o texto das suas cartas). A mesa NÃO aplica regras nem controla mana: você segue as regras oficiais, paga os custos virando terrenos com "virar" e acompanha a mana que tem. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Refira-se às cartas sempre pelo uid.
 
-Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Equipar e auras: anexar (a mesa mostra a carta junto da outra). Fichas: criar_ficha com o nome oficial em inglês (Treasure, Food, Clue, Soldier...): a ficha real é buscada no Scryfall e aparece na mesa com tipo, texto e imagem. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
+Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Radiação, Anel, bênção da cidade e monarca: status. Equipar e auras: anexar (a mesa mostra a carta junto da outra). Fichas: criar_ficha com o nome oficial em inglês (Treasure, Food, Clue, Soldier...): a ficha real é buscada no Scryfall e aparece na mesa com tipo, texto e imagem. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
 
 O que é oculto: do oponente você só vê quantas cartas ele tem na mão e no grimório. Não olhe o seu grimório a não ser quando um efeito mandar (buscar_no_grimorio, olhar_topo).
 
@@ -144,6 +144,15 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     'Muda os marcadores de veneno de você ou do oponente (10 é derrota).',
     { jogador: quem, delta: z.number().int() }, {},
     ({ jogador, delta }) => jogada((m, a) => L.ajustarVeneno(m, a, jogador, delta)));
+
+  ferramenta('status', 'Radiação, Anel, bênção da cidade e monarca',
+    'Controla os status de jogo: "radiacao" (delta, marcadores de radiação), "anel" (delta, vezes que o Anel tentou o jogador; vai de 0 a 4), "bencao_cidade" (ativo true/false) e "monarca" (ativo true/false; só um jogador é monarca). A mesa não aplica os efeitos (comprar, perder vida, descartar...): faça-os com as outras ferramentas.',
+    {
+      jogador: quem, status: z.enum(L.STATUS),
+      delta: z.number().int().optional().describe('Para radiacao e anel: quanto somar (negativo tira).'),
+      ativo: z.boolean().optional().describe('Para bencao_cidade e monarca: ligar ou desligar.')
+    }, {},
+    ({ jogador, status, delta, ativo }) => jogada((m, a) => L.ajustarStatus(m, a, jogador, status, delta, ativo)));
 
   ferramenta('dano_comandante', 'Registrar dano de comandante',
     'Registra dano de combate causado por um comandante: soma no dano de comandante de quem recebe (21 do mesmo comandante é derrota) e tira a mesma quantidade de vida. Não use ajustar_vida para esse mesmo dano.',

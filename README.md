@@ -15,6 +15,8 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Fichas.** "Criar ficha" busca a ficha real no Scryfall na hora, durante a partida (Tesouro, Comida, Pista, Soldado 1/1…), com imagem, tipo e texto, sem precisar importar nada antes. Sem internet, a mesa cria uma ficha simples. Fichas que ficaram sem imagem (por exemplo, criadas pelo Claude quando o servidor não achou a ficha) são completadas pela própria mesa.
 
+**Status.** Cada jogador tem contadores de veneno, radiação e "Anel te tenta" (0 a 4), e botões de bênção da cidade e monarca (👑, só um jogador por vez). A mesa só registra; os efeitos você aplica. O Claude usa a ferramenta `status`.
+
 **Equipar e auras.** No detalhe de uma carta do campo, "Equipar / anexar" prende a carta a outra permanente (sua ou do oponente); ela aparece junto da carta que a recebe. Se a carta que recebe sair do campo, o anexo é solto. O Claude usa a ferramenta `anexar`.
 
 ## Jogar contra a IA

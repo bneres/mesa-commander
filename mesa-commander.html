@@ -574,7 +574,7 @@ function comprar(ji, n = 1) {
 function comecarPartida() {
   estado.jogadores.forEach(jog => {
     jog.zonas = { grimorio: [], mao: [], campo: [], cemiterio: [], exilio: [], comando: [] };
-    jog.vida = 40; jog.veneno = 0; jog.danoCmd = {}; jog.maoQtd = 0;
+    jog.vida = 40; jog.veneno = 0; jog.radiacao = 0; jog.anel = 0; jog.bencao = false; jog.danoCmd = {}; jog.maoQtd = 0;
     const faltaCmd = [...jog.comandantes];
     jog.itens.forEach(it => {
       const id = idPorNome(it.nome); if (!id) return;
@@ -589,7 +589,7 @@ function comecarPartida() {
     else { embaralhar(jog.zonas.grimorio); comprar(estado.jogadores.indexOf(jog), 7); }
   });
   estado.fase = 'jogo'; estado.turno = 1; estado.vez = 0; estado.log = [];
-  estado.pilha = []; estado.mensagens = []; delete estado.etapa;
+  estado.pilha = []; estado.mensagens = []; delete estado.etapa; estado.monarca = null;
   registrar('Partida começou: grimórios embaralhados e 7 cartas na mão de cada jogador');
 }
 
@@ -733,7 +733,7 @@ function htmlJogador(ji) {
   const maoQtd = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
   return `<section class="jog ${estado.vez === ji ? 'ativo' : ''}" aria-label="Mesa de ${esc(jog.nome)}">
     <div class="info">
-      <div class="nome"><span>${esc(jog.nome)}</span>${der ? `<span class="selo">${der}</span>` : ''}</div>
+      <div class="nome"><span>${esc(jog.nome)}${estado.monarca === ji ? ' <span title="Monarca" aria-label="Monarca">👑</span>' : ''}${jog.bencao ? ' <span title="Bênção da cidade" aria-label="Bênção da cidade">🏙️</span>' : ''}</span>${der ? `<span class="selo">${der}</span>` : ''}</div>
       <div class="vida">
         <div class="bt"><button data-a="vida" data-j="${ji}" data-d="-5">−5</button><button data-a="vida" data-j="${ji}" data-d="-1">−1</button></div>
         <div class="v num" style="color:${jog.vida <= 10 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</div>
@@ -741,6 +741,9 @@ function htmlJogador(ji) {
       </div>
       <div class="linhas">
         <div class="sutil">Dano de comandante recebido (21 derrota)</div>${linhasCmd || '<span class="sutil">—</span>'}
+        <div class="linha"><span>Radiação</span><span class="cnt"><button data-a="status" data-j="${ji}" data-s="radiacao" data-d="-1">−</button><span class="num">${jog.radiacao || 0}</span><button data-a="status" data-j="${ji}" data-s="radiacao" data-d="1">+</button></span></div>
+        <div class="linha"><span title="Vezes que o Anel tentou (0 a 4)">Anel te tenta</span><span class="cnt"><button data-a="status" data-j="${ji}" data-s="anel" data-d="-1">−</button><span class="num">${jog.anel || 0}</span><button data-a="status" data-j="${ji}" data-s="anel" data-d="1">+</button></span></div>
+        <div class="acoes"><button class="${jog.bencao ? 'pri' : ''}" data-a="status" data-j="${ji}" data-s="bencao" aria-pressed="${!!jog.bencao}">Bênção da cidade</button><button class="${estado.monarca === ji ? 'pri' : ''}" data-a="status" data-j="${ji}" data-s="monarca" aria-pressed="${estado.monarca === ji}">Monarca</button></div>
         <div class="linha"><span>Veneno</span><span class="cnt"><button data-a="veneno" data-j="${ji}" data-d="-1">−</button><span class="num">${jog.veneno}</span><button data-a="veneno" data-j="${ji}" data-d="1">+</button></span></div>
         <div class="linha"><span>Mão${jog.maoOculta ? ' (oculta)' : ''}</span><span class="cnt">${jog.maoOculta ? `<button data-a="maoQtd" data-j="${ji}" data-d="-1">−</button>` : ''}<span class="num">${maoQtd}</span>${jog.maoOculta ? `<button data-a="maoQtd" data-j="${ji}" data-d="1">+</button>` : ''}</span></div>
       </div>
@@ -983,7 +986,8 @@ function danoCmdRecebido(jog) {
 function estadoParaIA(ji) {
   const oi = (ji + 1) % estado.jogadores.length;
   const lado = (jog, ehEu) => ({
-    nome: jog.nome, vida: jog.vida, veneno: jog.veneno, danoDeComandanteRecebido: danoCmdRecebido(jog),
+    nome: jog.nome, vida: jog.vida, veneno: jog.veneno, radiacao: jog.radiacao || 0, tentacoesDoAnel: jog.anel || 0, bencaoDaCidade: !!jog.bencao,
+    monarca: estado.monarca === estado.jogadores.indexOf(jog), danoDeComandanteRecebido: danoCmdRecebido(jog),
     ...(ehEu ? { mao: jog.zonas.mao.map(x => cartaParaIA(jog, x, true)) }
       : { cartasNaMao: jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length }),
     cartasNoGrimorio: jog.maoOculta ? Math.max(0, jog.zonas.grimorio.length - jog.maoQtd) : jog.zonas.grimorio.length,
@@ -1034,6 +1038,8 @@ const FERRAMENTAS_IA = [
   ferramenta('desvirar_tudo', 'Desvira todas as suas permanentes (etapa de desvirar da sua vez).'),
   ferramenta('ajustar_contador', 'Muda a vida ou o veneno de você ou do oponente. delta negativo tira, positivo soma.',
     { jogador: { type: 'string', enum: ['eu', 'oponente'] }, contador: { type: 'string', enum: ['vida', 'veneno'] }, delta: { type: 'integer' }, motivo: { type: 'string' } }),
+  ferramenta('status', 'Radiação e tentações do Anel (delta), bênção da cidade e monarca (ativo true/false). A mesa não aplica os efeitos; faça-os com as outras ferramentas.',
+    { jogador: { type: 'string', enum: ['eu', 'oponente'] }, status: { type: 'string', enum: ['radiacao', 'anel', 'bencao_cidade', 'monarca'] }, delta: { type: 'integer' }, ativo: { type: 'boolean' } }),
   ferramenta('dano_de_comandante', 'Registra dano de combate causado por um comandante: soma no dano de comandante de quem recebe e tira a mesma quantidade de vida. Não use ajustar_contador para esse mesmo dano.',
     { comandante_uid: tUid, quem_recebe: { type: 'string', enum: ['eu', 'oponente'] }, quantidade: { type: 'integer' } }),
   ferramenta('marcador', 'Põe (delta positivo) ou tira (negativo) marcadores numa permanente no campo.',
@@ -1049,7 +1055,7 @@ const FERRAMENTAS_IA = [
     { resumo: { type: 'string', description: 'Uma ou duas frases para o oponente.' }, passar_vez: { type: 'boolean' } })
 ];
 // Ferramentas que mudam a mesa (aparecem no painel como ação)
-const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'anexar', 'transformar', 'embaralhar', 'mulligan']);
+const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'anexar', 'status', 'transformar', 'embaralhar', 'mulligan']);
 
 function acharEmQualquer(uid) {
   for (let i = 0; i < estado.jogadores.length; i++) {
@@ -1114,6 +1120,21 @@ async function executarFerramenta(ji, nome, ent) {
       agir(() => { if (vida) j.vida += d; else j.veneno = Math.max(0, j.veneno + d); },
         `${j.nome}: ${vida ? 'vida' : 'veneno'} ${d > 0 ? '+' : ''}${d}${ent.motivo ? ` (${ent.motivo})` : ''}`);
       return ok(`${j.nome}: ${vida ? 'vida' : 'veneno'} ${d > 0 ? '+' : ''}${d}, agora ${vida ? j.vida : j.veneno}.`);
+    }
+    case 'status': {
+      const ji2 = qual(ent.jogador), j = J(ji2); let texto;
+      if (ent.status === 'radiacao' || ent.status === 'anel') {
+        const d = Math.trunc(Number(ent.delta)) || 0; if (!d) return erro('delta precisa ser diferente de zero.');
+        if (ent.status === 'radiacao') { agir(() => { j.radiacao = Math.max(0, (j.radiacao || 0) + d); }); texto = `radiação ${j.radiacao}`; }
+        else { agir(() => { j.anel = Math.max(0, Math.min(4, (j.anel || 0) + d)); }); texto = `tentações do Anel ${j.anel}`; }
+      } else if (ent.status === 'bencao_cidade' || ent.status === 'monarca') {
+        if (typeof ent.ativo !== 'boolean') return erro('Informe "ativo" (true ou false).');
+        if (ent.status === 'bencao_cidade') agir(() => { j.bencao = ent.ativo; });
+        else agir(() => { if (ent.ativo) estado.monarca = ji2; else if (estado.monarca === ji2) estado.monarca = null; });
+        texto = `${ent.status === 'monarca' ? 'monarca' : 'bênção da cidade'} ${ent.ativo ? 'ligado' : 'desligado'}`;
+      } else return erro('status inválido.');
+      registrar(`${j.nome}: ${texto}`); salvar(); render();
+      return ok(`${j.nome}: ${texto}.`);
     }
     case 'dano_de_comandante': {
       const a = acharEmQualquer(ent.comandante_uid);
@@ -1628,6 +1649,13 @@ const acoes = {
   mover: d => { agir(() => mover(+d.j, d.u, d.d)); fecharModal(); },
   moverBusca: d => { const daMao = $('#daMao')?.checked; agir(() => mover(+d.j, d.u, d.d, { daMao })); modalBusca(+d.j); },
   vida: d => agir(() => { J(+d.j).vida += +d.d; }, `${J(+d.j).nome}: vida ${+d.d > 0 ? '+' : ''}${d.d} (${J(+d.j).vida + +d.d})`),
+  status: d => {
+    const j = J(+d.j), n = j.nome;
+    if (d.s === 'radiacao') agir(() => { j.radiacao = Math.max(0, (j.radiacao || 0) + +d.d); }, `${n}: radiação ${+d.d > 0 ? '+' : ''}${d.d} (${Math.max(0, (j.radiacao || 0) + +d.d)})`);
+    else if (d.s === 'anel') agir(() => { j.anel = Math.max(0, Math.min(4, (j.anel || 0) + +d.d)); }, `${n}: o Anel tentou ${Math.max(0, Math.min(4, (j.anel || 0) + +d.d))}x`);
+    else if (d.s === 'bencao') agir(() => { j.bencao = !j.bencao; }, `${n}: bênção da cidade ${!j.bencao ? 'ganha' : 'perdida'}`);
+    else if (d.s === 'monarca') agir(() => { estado.monarca = estado.monarca === +d.j ? null : +d.j; }, `${n}: ${estado.monarca === +d.j ? 'deixou de ser' : 'agora é'} o monarca`);
+  },
   veneno: d => agir(() => { const j = J(+d.j); j.veneno = Math.max(0, j.veneno + +d.d); }),
   maoQtd: d => agir(() => { const j = J(+d.j); j.maoQtd = Math.max(0, j.maoQtd + +d.d); }),
   cmd: d => agir(() => { const j = J(+d.j); const antes = j.danoCmd[d.k] || 0; j.danoCmd[d.k] = Math.max(0, antes + +d.d); j.vida -= j.danoCmd[d.k] - antes; },

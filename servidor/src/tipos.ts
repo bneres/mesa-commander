@@ -46,6 +46,9 @@ export interface Jogador {
   naoEncontradas: string[];
   vida: number;
   veneno: number;
+  radiacao?: number; // marcadores de radiação
+  anel?: number; // quantas vezes o Anel tentou o jogador (0 a 4)
+  bencao?: boolean; // bênção da cidade (city's blessing)
   danoCmd: Record<string, number>; // "indiceDoDono:idDaCarta" -> dano recebido
   maoQtd: number;
   zonas: Record<ZonaNome, Inst[]>;
@@ -65,6 +68,7 @@ export interface Estado {
   vez: number;
   log: string[];
   jogadores: Jogador[];
+  monarca?: number | null; // índice do jogador que é o monarca (só existe um)
   etapa?: string | null; // etapa do turno (ver ETAPAS em logica.ts)
   pilha?: ItemPilha[];
   mensagens?: Mensagem[];
