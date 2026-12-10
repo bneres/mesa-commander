@@ -91,6 +91,13 @@ header .turno b{color:var(--ouro);font-weight:600}
 .grupo-anexo{display:flex;align-items:center;flex:none}
 .grupo-anexo>.carta:not(:last-child){margin-right:calc(var(--cw) * -.68)}
 .grupo-anexo>.carta:last-child{z-index:2}
+.ptb{position:absolute;right:3px;bottom:3px;background:#000d;color:#fff;font:700 15px/1 "Barlow Condensed";border-radius:4px;padding:3px 6px;border:1px solid var(--ouro)}
+.ptb.mod{color:var(--ouro)}
+.nota-tag{position:absolute;left:0;right:0;top:36%;background:#000d;color:#fff;font:600 12px/1.15 "Barlow Condensed";text-align:center;padding:3px 4px;border-block:1px solid var(--ouro);pointer-events:none;overflow:hidden;max-height:3.6em}
+.dono-tag{position:absolute;top:4px;left:4px;font-size:9px;background:#000b;border-radius:4px;padding:1px 4px;color:#9fd1ff;max-width:70%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.faixa{background:var(--painel);border:1px solid var(--ouro);border-radius:14px;padding:12px;display:grid;gap:8px}
+.faixa .linha-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.faixa .linha-d b{margin-right:auto}
 .anexo-tag,.rev-tag{position:absolute;bottom:3px;left:3px;font-size:9px;background:#000b;border-radius:4px;padding:1px 4px;color:var(--ouro)}
 .ficha-tag{position:absolute;top:4px;right:4px;font-size:9px;background:#000a;border-radius:4px;padding:1px 4px;color:#fff}
 .conts{position:absolute;left:3px;bottom:3px;display:flex;flex-wrap:wrap;gap:2px;max-width:calc(100% - 6px)}
@@ -424,8 +431,15 @@ function consultaFicha(nome, pt, cor, estrito) {
 function dadosDaFicha(c) {
   const f0 = c.card_faces?.[0]; const img = c.image_uris || f0?.image_uris || {};
   const cores = c.colors || f0?.colors || [];
+  // ficha de duas faces (Incubator // Phyrexian): guarda a de trás para poder transformar
+  const f1 = c.card_faces?.[1];
+  const verso = f0 && f1 && f1.image_uris?.normal ? {
+    nome: (f1.name || '').trim() || 'Verso', tipo: f1.type_line || '', texto: f1.oracle_text || '',
+    pt: f1.power != null ? `${f1.power}/${f1.toughness}` : '', img: f1.image_uris.normal, imgP: f1.image_uris.small || f1.image_uris.normal
+  } : undefined;
   return {
-    nome: c.name, tipo: c.type_line || f0?.type_line || '',
+    ...(verso ? { verso } : {}),
+    nome: f0 && f1 ? (f0.name || c.name) : c.name, tipo: c.type_line || f0?.type_line || '',
     texto: c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text || '').filter(Boolean).join('\n// \n'),
     pt: c.power != null ? `${c.power}/${c.toughness}` : (f0?.power != null ? `${f0.power}/${f0.toughness}` : ''),
     cor: cores.length > 1 ? 'M' : (cores[0] || 'C'),
@@ -462,7 +476,7 @@ function montarFicha(nome, pt, cor, dados) {
   const f = { nome: String(dados?.nome || nome || 'Ficha').slice(0, 40), pt: pt || dados?.pt || '', cor: cor || dados?.cor || 'C' };
   if (!dados) return f;
   Object.assign(f, { tipo: dados.tipo, texto: dados.texto });
-  if (!pt || !dados.pt || pt === dados.pt) Object.assign(f, { img: dados.img, imgP: dados.imgP, link: dados.link });
+  if (!pt || !dados.pt || pt === dados.pt) { Object.assign(f, { img: dados.img, imgP: dados.imgP, link: dados.link }); if (dados.verso) f.verso = dados.verso; }
   return f;
 }
 
@@ -516,7 +530,24 @@ function lerLista(txt) {
 /* ---------- 5. Ações de jogo ---------- */
 const J = i => estado.jogadores[i];
 const cartaDe = inst => inst.carta ? cache.cartas[inst.carta] : null;
-const nomeDe = inst => inst.ficha ? inst.ficha.nome : (cartaDe(inst)?.nome || 'Carta');
+// Ficha de duas faces (Incubator // Phyrexian): a face de trás só existe quando o Scryfall a trouxe
+const fichaFace = inst => inst.ficha && inst.verso && inst.ficha.verso ? { ...inst.ficha, ...inst.ficha.verso } : inst.ficha;
+const nomeDe = inst => inst.ficha ? fichaFace(inst).nome : (cartaDe(inst)?.nome || 'Carta');
+// Dono: quem tem a carta nas zonas dele (muda só o controlador quando outro jogador a controla no campo)
+const donoIdx = (ji, inst) => inst.donoOriginal ?? ji;
+// P/R que vale agora: base (informada à mão ou a impressa) + marcadores +1/+1 + modificador
+const parPR = t => { const r = /^\s*([+-]?\d+)\s*\/\s*([+-]?\d+)\s*$/.exec(t || ''); return r ? [+r[1], +r[2]] : null; };
+function ptDe(inst) {
+  const base = inst.ptBase || (inst.ficha ? fichaFace(inst).pt : cartaDe(inst)?.pt) || '';
+  if (!base) return '';
+  const mc = inst.cont?.['+1/+1'] || 0, md = parPR(inst.ptMod) || [0, 0];
+  const b0 = mc + md[0], b1 = mc + md[1];
+  if (!b0 && !b1) return base;
+  const b = parPR(base);
+  if (b) return `${b[0] + b0}/${b[1] + b1}`;
+  return `${base} (${b0 >= 0 ? '+' : ''}${b0}/${b1 >= 0 ? '+' : ''}${b1})`;
+}
+const ptAlterado = inst => !!(inst.ptBase || inst.ptMod || inst.cont?.['+1/+1']);
 const ehTerreno = inst => !inst.ficha && /\bLand\b/.test(cartaDe(inst)?.tipo || '');
 
 function acharInst(jog, uid) {
@@ -544,7 +575,8 @@ const ordenarPool = arr => arr.sort((a, b) => nomeDe(a).localeCompare(nomeDe(b))
 
 // Move uma carta entre zonas, cuidando de fichas, mão oculta e imposto de comandante
 function mover(ji, uid, destino, opc = {}) {
-  const jog = J(ji); let inst, zona;
+  let jog = J(ji), inst, zona;
+  const origem = jog;
   if (opc.daPilha) { // a carta está na pilha (estado.pilha), não numa zona do jogador
     const i = (estado.pilha || []).findIndex(x => x.uid === uid); if (i < 0) return;
     inst = estado.pilha.splice(i, 1)[0]; zona = 'pilha';
@@ -553,6 +585,11 @@ function mover(ji, uid, destino, opc = {}) {
     inst = a.inst; zona = a.zona;
     jog.zonas[zona].splice(a.idx, 1);
   }
+  // a carta volta às zonas do DONO, mesmo que outro jogador a controle no campo (Control Magic, Donate...)
+  if (destino !== 'campo') {
+    if (inst.donoOriginal !== undefined && J(inst.donoOriginal)) { jog = J(inst.donoOriginal); ji = inst.donoOriginal; }
+    delete inst.donoOriginal; delete inst.nota; delete inst.ptBase; delete inst.ptMod;
+  }
   delete inst.dono; delete inst.alvo; // campos que só valem enquanto a carta está na pilha
   delete inst.revelada; // mudou de zona: volta a ser oculta
   soltarAnexos(inst);
@@ -560,7 +597,7 @@ function mover(ji, uid, destino, opc = {}) {
   if (destino !== 'campo' && destino !== 'pilha') { inst.virada = false; inst.cont = {}; inst.verso = false; }
   // conjurar o comandante (para o campo ou para a pilha) aumenta o imposto
   if (zona === 'comando' && (destino === 'campo' || destino === 'pilha')) inst.imposto = (inst.imposto || 0) + 1;
-  if (opc.daMao && jog.maoOculta && jog.maoQtd > 0) jog.maoQtd--;
+  if (opc.daMao && origem.maoOculta && origem.maoQtd > 0) origem.maoQtd--;
   if (destino === 'pilha') { (estado.pilha ||= []).push({ ...inst, dono: ji }); registrar(`${jog.nome}: ${nomeDe(inst)} → pilha`); return; }
   if (jog.maoOculta && ['mao', 'topo', 'fundo'].includes(destino)) {
     jog.zonas.grimorio.push(inst); ordenarPool(jog.zonas.grimorio);
@@ -572,7 +609,16 @@ function mover(ji, uid, destino, opc = {}) {
   const leal = destino === 'campo' && zona !== 'campo' ? cartaDe(inst)?.lealdade : null;
   if (leal && !inst.cont?.Lealdade) inst.cont = { ...inst.cont, Lealdade: leal };
   const rot = destino === 'topo' ? 'o topo do grimório' : destino === 'fundo' ? 'o fundo do grimório' : ZONAS[destino].toLowerCase();
-  registrar(`${jog.nome}: ${nomeDe(inst)} → ${rot}${leal ? ` com ${leal} de lealdade` : ''}`);
+  const eCmd = !inst.ficha && inst.carta && jog.comandantes.includes(inst.carta);
+  registrar(`${jog.nome}: ${nomeDe(inst)} → ${rot}${leal ? ` com ${leal} de lealdade` : ''}${eCmd && ['cemiterio', 'exilio'].includes(destino) ? ' (comandante: pode voltar à zona de comando)' : ''}`);
+}
+
+// Troca a vez de verdade: o próximo jogador começa na etapa de desvirar. `turno` conta o turno de cada jogador.
+function trocarVez() {
+  estado.vez = (estado.vez + 1) % estado.jogadores.length;
+  estado.turno++;
+  estado.etapa = 'desvirar';
+  estado.prioridade = null;
 }
 
 function comprar(ji, n = 1) {
@@ -584,7 +630,7 @@ function comprar(ji, n = 1) {
 function comecarPartida() {
   estado.jogadores.forEach(jog => {
     jog.zonas = { grimorio: [], mao: [], campo: [], cemiterio: [], exilio: [], comando: [] };
-    jog.vida = 40; jog.veneno = 0; jog.radiacao = 0; jog.anel = 0; jog.bencao = false; jog.danoCmd = {}; jog.maoQtd = 0;
+    jog.vida = 40; jog.veneno = 0; jog.mulligans = 0; jog.radiacao = 0; jog.anel = 0; jog.bencao = false; jog.danoCmd = {}; jog.maoQtd = 0;
     const faltaCmd = [...jog.comandantes];
     jog.itens.forEach(it => {
       const id = idPorNome(it.nome); if (!id) return;
@@ -599,7 +645,8 @@ function comecarPartida() {
     else { embaralhar(jog.zonas.grimorio); comprar(estado.jogadores.indexOf(jog), 7); }
   });
   estado.fase = 'jogo'; estado.turno = 1; estado.vez = 0; estado.log = [];
-  estado.pilha = []; estado.mensagens = []; delete estado.etapa; estado.monarca = null;
+  estado.pilha = []; estado.mensagens = []; delete estado.etapa; estado.monarca = null; estado.prioridade = null;
+  estado.decisaoMao = estado.jogadores.map(() => 'pendente'); // etapa de mulligan: cada um decide se fica com a mão
   registrar('Partida começou: grimórios embaralhados e 7 cartas na mão de cada jogador');
 }
 
@@ -721,17 +768,22 @@ function htmlCarta(ji, inst, opc = {}) {
   const c = cartaDe(inst);
   const cont = Object.entries(inst.cont || {}).filter(([, v]) => v).map(([k, v]) => `<span>${esc(k === '+1/+1' ? (v > 0 ? '+' + v + '/+' + v : v + '/' + v) : k + ' ' + v)}</span>`).join('');
   let face;
-  const imgFicha = inst.ficha && (opc.grande ? inst.ficha.img : inst.ficha.imgP) || inst.ficha?.img;
-  if (inst.ficha && imgFicha) face = `<img src="${esc(imgFicha)}" alt="${esc(inst.ficha.nome)}" loading="lazy" draggable="false"><span class="ficha-tag">ficha</span>`;
-  else if (inst.ficha) face = `<div class="ct cor-${esc(inst.ficha.cor)}"><b>${esc(inst.ficha.nome)}</b><span>${esc(inst.ficha.tipo || 'Ficha')}</span>${inst.ficha.pt ? `<span class="pt">${esc(inst.ficha.pt)}</span>` : ''}</div><span class="ficha-tag">ficha</span>`;
+  const fi = inst.ficha ? fichaFace(inst) : null; // face atual da ficha
+  const imgFicha = fi && (opc.grande ? fi.img : fi.imgP) || fi?.img;
+  if (fi && imgFicha) face = `<img src="${esc(imgFicha)}" alt="${esc(fi.nome)}" loading="lazy" draggable="false"><span class="ficha-tag">ficha</span>`;
+  else if (fi) face = `<div class="ct cor-${esc(fi.cor)}"><b>${esc(fi.nome)}</b><span>${esc(fi.tipo || 'Ficha')}</span>${ptDe(inst) ? `<span class="pt">${esc(ptDe(inst))}</span>` : ''}</div><span class="ficha-tag">ficha</span>`;
   else if (c && (inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP)))
     face = `<img src="${esc(inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP))}" alt="${esc(c.nome)}" loading="lazy" draggable="false">`;
-  else face = `<div class="ct"><b>${esc(c?.nome || 'Carta')}</b><span>${esc(c?.tipo || '')}</span>${c?.pt ? `<span class="pt">${esc(c.pt)}</span>` : ''}</div>`;
+  else face = `<div class="ct"><b>${esc(c?.nome || 'Carta')}</b><span>${esc(c?.tipo || '')}</span>${ptDe(inst) ? `<span class="pt">${esc(ptDe(inst))}</span>` : ''}</div>`;
   const rev = inst.revelada ? '<span class="anexo-tag">revelada</span>' : '';
   const girar = opc.girar ? `<button class="girar" data-a="girar" data-j="${ji}" data-u="${inst.uid}" aria-label="Virar ou desvirar">⟳</button>` : '';
   const imp = opc.imposto && inst.imposto ? `<span class="imposto">+${inst.imposto * 2}</span>` : '';
+  // P/R efetivo (base + marcadores + modificador) em destaque quando foi alterado; a imagem impressa mostraria o valor antigo
+  const ptb = ptAlterado(inst) && ptDe(inst) && (imgFicha || (!inst.ficha && c && (opc.grande ? c.img : c.imgP))) ? `<span class="ptb mod" title="Força/resistência atual">${esc(ptDe(inst))}</span>` : '';
+  const nota = inst.nota ? `<span class="nota-tag" title="${esc(inst.nota)}">${esc(inst.nota)}</span>` : '';
+  const dono = inst.donoOriginal !== undefined && J(inst.donoOriginal) ? `<span class="dono-tag" title="Dono: ${esc(J(inst.donoOriginal).nome)}">de ${esc(J(inst.donoOriginal).nome)}</span>` : '';
   const attrs = opc.estatica ? 'style="width:100%;height:auto;aspect-ratio:63/88;cursor:default"' : `data-a="ver" data-j="${ji}" data-u="${inst.uid}"`;
-  return `<div class="carta ${inst.virada ? 'virada' : ''}" ${attrs} title="${esc(nomeDe(inst))}">${face}${rev}${cont ? `<div class="conts">${cont}</div>` : ''}${girar}${imp}</div>`;
+  return `<div class="carta ${inst.virada ? 'virada' : ''}" ${attrs} title="${esc(nomeDe(inst))}">${face}${rev}${dono}${nota}${cont ? `<div class="conts">${cont}</div>` : ''}${ptb}${girar}${imp}</div>`;
 }
 
 function htmlPilha(ji, zona, rotulo) {
@@ -829,7 +881,7 @@ function htmlPilhaJogo() {
   if (!itens.length) return '';
   const botoes = [['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio'], ['mao', 'Mão']];
   return `<section class="painel-ia pilha-jogo" aria-label="Pilha">
-    <div class="cab"><b>Pilha</b><span class="sutil">A mais recente está à direita. Para resolver, leve a carta ao destino.</span></div>
+    <div class="cab"><b>Pilha</b><span class="sutil">A mais recente está à direita. Resolver leva a do topo ao campo (permanente) ou ao cemitério do dono.</span><button class="pri" data-a="resolverAuto">Resolver o topo</button></div>
     <div class="cartas">${itens.map(p => `<div class="item-pilha">
       <div style="width:var(--cw);cursor:pointer" data-a="verPilha" data-u="${esc(p.uid)}" title="Ver a carta">${htmlCarta(p.dono, p, { estatica: true })}</div>
       <span class="sutil">${esc(nomeDe(p))} · ${esc(J(p.dono)?.nome || '')}${p.alvo ? ' → ' + esc(p.alvo) : ''}</span>
@@ -837,13 +889,32 @@ function htmlPilhaJogo() {
     </div>`).join('')}</div></section>`;
 }
 
+// Etapa de mulligan: mostra quem já decidiu ficar com a mão
+function htmlFaixaMulligan() {
+  const d = estado.decisaoMao;
+  if (!d || !d.includes('pendente')) return '';
+  const linhas = estado.jogadores.map((j, i) => {
+    const feito = d[i] === 'ficou', fundo = Math.max(0, (j.mulligans || 0) - 1);
+    const meu = j.controle !== 'ia';
+    return `<div class="linha-d"><b>${esc(j.nome)}${j.mulligans ? ` · ${j.mulligans} mulligan(s)` : ''}</b>
+      ${feito ? '<span class="sutil">✓ ficou com a mão</span>' : meu ? `<button class="pri" data-a="ficarMao" data-j="${i}">Ficar com a mão</button>${j.maoOculta ? '' : `<button data-a="mulligan" data-j="${i}">Mulligan</button>`}` : '<span class="sutil">decidindo…</span>'}
+      ${!feito && fundo ? `<span class="sutil">mande ${fundo} carta(s) ao fundo antes de ficar</span>` : ''}</div>`;
+  }).join('');
+  return `<section class="faixa" aria-label="Mulligan"><b>Mulligan — o primeiro é grátis; cada um a mais manda 1 carta ao fundo</b>${linhas}</section>`;
+}
+// A pessoa passou a vez, mas o Claude ainda pode responder no fim do turno
+function htmlFaixaPrioridade() {
+  const p = estado.prioridade; if (!p) return '';
+  return `<section class="faixa" aria-label="Fim do turno"><div class="linha-d"><b>${esc(J(p.de).nome)} passou a vez</b><span class="sutil">${esc(J(p.para).nome)} pode responder no fim do turno antes de a vez mudar.</span>
+    <button class="pri" data-a="passarAgora">Sem resposta, passar agora</button></div></section>`;
+}
 function renderMesa() {
   // Oponentes em cima, o jogador 1 (você) embaixo, como numa mesa real
   const ordem = estado.jogadores.map((_, i) => i).slice(1).concat(0);
   const blocos = ordem.map(htmlJogador);
-  blocos.splice(blocos.length - 1, 0, htmlPainelIA(), htmlPilhaJogo());
+  blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlPainelIA(), htmlPilhaJogo());
   $('#app').innerHTML = `<div class="mesa-jogo">${blocos.join('')}
-    <div class="acoes" style="justify-content:center"><button data-a="fase" style="flex:0 1 200px">Próxima etapa</button><button class="pri" data-a="passar" style="flex:0 1 260px">Passar a vez</button></div></div>`;
+    <div class="acoes" style="justify-content:center"><button data-a="fase" style="flex:0 1 200px">Próxima etapa</button><button class="pri" data-a="passar" style="flex:0 1 260px"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button></div></div>`;
 }
 
 /* ---------- 7. Modais ---------- */
@@ -863,11 +934,20 @@ function htmlAnexar(ji, inst) {
     ${opcoes.length ? `<div class="acoes"><select id="selAnexo">${opcoes.join('')}</select><button data-a="anexar" data-j="${ji}" data-u="${inst.uid}">Anexar</button>${host ? `<button data-a="desanexar" data-j="${ji}" data-u="${inst.uid}">Desanexar</button>` : ''}</div>` : '<div class="sutil">Nenhuma outra permanente no campo.</div>'}
   </div>`;
 }
+// Nota em destaque (escolhas feitas ao entrar) e P/R manual (base e modificador)
+function htmlNotaPT(ji, inst) {
+  const ptImpresso = inst.ficha ? fichaFace(inst).pt : cartaDe(inst)?.pt;
+  return `<div class="grupo"><span class="t">Nota (aparece na carta)</span>
+      <div class="acoes"><input id="inNota" type="text" maxlength="120" placeholder="Ex.: Mardu, Elfo, nome escolhido…" value="${esc(inst.nota || '')}" aria-label="Nota da carta"><button data-a="salvarNota" data-j="${ji}" data-u="${inst.uid}">Salvar nota</button></div></div>
+    <div class="grupo"><span class="t">Força/resistência${ptDe(inst) ? ` — agora ${esc(ptDe(inst))}` : ''}</span>
+      <div class="acoes"><input id="inPtBase" type="text" maxlength="10" placeholder="Base (${esc(ptImpresso || 'ex.: 3/3')})" value="${esc(inst.ptBase || '')}" aria-label="P/R base" style="max-width:110px"><input id="inPtMod" type="text" maxlength="10" placeholder="Bônus (+2/+2)" value="${esc(inst.ptMod || '')}" aria-label="Modificador de P/R" style="max-width:120px"><button data-a="salvarPT" data-j="${ji}" data-u="${inst.uid}">Salvar P/R</button></div>
+      <div class="sutil">Mostrado = base + marcadores +1/+1 + bônus.</div></div>`;
+}
 function modalCarta(ji, uid) {
   const jog = J(ji); const a = acharInst(jog, uid); if (!a) return fecharModal();
   const { inst, zona } = a; const c = cartaDe(inst);
   const destinos = ['campo', 'pilha', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo'].filter(d => d !== zona);
-  const ehCmd = !inst.ficha && jog.comandantes.includes(inst.carta);
+  const ehCmd = !inst.ficha && J(donoIdx(ji, inst)).comandantes.includes(inst.carta);
   if (ehCmd && zona !== 'comando') destinos.unshift('comando');
   const rot = { campo: zona === 'comando' ? 'Conjurar (campo)' : 'Campo', mao: 'Mão', cemiterio: 'Cemitério', exilio: 'Exílio', topo: 'Topo do grimório', fundo: 'Fundo do grimório', comando: 'Zona de comando', pilha: 'Pilha (mágica)' };
   const contadores = ['+1/+1', 'Lealdade', 'Carga', 'Outro'].map(k => `<div class="linha"><span>${k}</span><span class="cnt">
@@ -881,12 +961,14 @@ function modalCarta(ji, uid) {
       <div>${imagem}</div>
       <div style="display:grid;gap:12px;align-content:start">
         <div class="sutil">${esc(ZONAS[zona])} de ${esc(jog.nome)}${inst.imposto ? ` · imposto de comandante +${inst.imposto * 2}` : ''}</div>
-        ${c ? `<div><b>${esc(c.tipo)}</b>${c.pt ? ` · ${esc(c.pt)}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : `<div><b>${esc(inst.ficha.tipo || 'Ficha')}</b>${inst.ficha.pt ? ' · ' + esc(inst.ficha.pt) : ''}</div>${inst.ficha.texto ? `<div class="oracle">${esc(inst.ficha.texto)}</div>` : ''}`}
+        ${inst.donoOriginal !== undefined ? `<div class="sutil">Controlada por ${esc(jog.nome)} · dona: <b>${esc(J(inst.donoOriginal).nome)}</b> (volta às zonas dela ao sair do campo)</div>` : ''}
+        ${c ? `<div><b>${esc(c.tipo)}</b>${ptDe(inst) ? ` · ${esc(ptDe(inst))}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : `<div><b>${esc(fichaFace(inst).tipo || 'Ficha')}</b>${ptDe(inst) ? ' · ' + esc(ptDe(inst)) : ''}</div>${fichaFace(inst).texto ? `<div class="oracle">${esc(fichaFace(inst).texto)}</div>` : ''}`}
+        ${zona === 'campo' ? htmlNotaPT(ji, inst) : ''}
         ${zona === 'campo' ? htmlAnexar(ji, inst) : ''}
-        ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${c?.imgVerso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>
+        ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${c?.imgVerso || inst.ficha?.verso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>
           <div class="grupo"><span class="t">Marcadores</span><div class="linhas">${contadores}</div></div>` : ''}
         ${zona === 'mao' && !jog.maoOculta ? `<div class="acoes"><button data-a="revelar" data-j="${ji}" data-u="${uid}">${inst.revelada ? 'Esconder de novo' : 'Revelar ao oponente'}</button></div>` : ''}
-        ${zona === 'campo' && estado.jogadores.length > 1 ? `<div class="acoes"><button data-a="entregar" data-j="${ji}" data-u="${uid}">Enviar para a mesa de ${esc(estado.jogadores[estado.jogadores.findIndex((_, i) => i !== ji)].nome)}</button></div>` : ''}
+        ${zona === 'campo' && estado.jogadores.length > 1 ? `<div class="acoes"><button data-a="entregar" data-j="${ji}" data-u="${uid}">${inst.donoOriginal !== undefined && inst.donoOriginal !== ji ? 'Devolver' : 'Enviar'} para a mesa de ${esc(estado.jogadores[estado.jogadores.findIndex((_, i) => i !== ji)].nome)}</button></div>` : ''}
         <div class="grupo"><span class="t">Mover para</span><div class="acoes">${destinos.map(d => `<button data-a="mover" data-j="${ji}" data-u="${uid}" data-d="${d}">${rot[d]}</button>`).join('')}</div></div>
         ${(c?.link || inst.ficha?.link || '').startsWith('https://') ? `<a href="${esc(c?.link || inst.ficha.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
       </div>
@@ -1035,14 +1117,17 @@ function cartaParaIA(jog, inst, comTexto) {
   const c = cartaDe(inst);
   const o = { uid: inst.uid, nome: nomeDe(inst) };
   if (inst.ficha) {
-    o.ficha = true; if (inst.ficha.tipo) o.tipo = inst.ficha.tipo; if (inst.ficha.pt) o.pt = inst.ficha.pt;
-    if (comTexto && inst.ficha.texto) o.texto = inst.ficha.texto;
+    const f = fichaFace(inst);
+    o.ficha = true; if (f.tipo) o.tipo = f.tipo;
+    if (comTexto && f.texto) o.texto = f.texto;
   } else if (c) {
     if (c.custo) o.custo = c.custo;
     o.tipo = c.tipo;
-    if (c.pt) o.pt = c.pt;
     if (comTexto && c.texto) o.texto = c.texto;
   }
+  if (ptDe(inst)) o.pt = ptDe(inst);
+  if (inst.nota) o.nota = inst.nota;
+  if (inst.donoOriginal !== undefined) o.dono = J(inst.donoOriginal)?.nome;
   if (inst.virada) o.virada = true;
   if (inst.revelada) o.revelada = true;
   if (inst.verso) o.transformada = true;
@@ -1051,7 +1136,7 @@ function cartaParaIA(jog, inst, comTexto) {
   if (filhos.length) o.anexos = filhos;
   const m = Object.entries(inst.cont || {}).filter(([, v]) => v);
   if (m.length) o.marcadores = Object.fromEntries(m);
-  if (!inst.ficha && jog.comandantes.includes(inst.carta)) {
+  if (!inst.ficha && J(donoIdx(estado.jogadores.indexOf(jog), inst)).comandantes.includes(inst.carta)) {
     o.comandante = true;
     o.impostoAPagar = (inst.imposto || 0) * 2;
   }
@@ -1148,7 +1233,7 @@ function acharEmQualquer(uid) {
   return null;
 }
 const listaParaIA = arr => arr.map(x => `${x.uid}: ${nomeDe(x)}${cartaDe(x)?.tipo ? ' — ' + cartaDe(x).tipo : ''}`).join('\n') || '(nada)';
-function passarVez() { estado.vez = (estado.vez + 1) % estado.jogadores.length; if (estado.vez === 0) estado.turno++; delete estado.etapa; }
+function passarVez() { trocarVez(); }
 
 // Aplica uma ação pedida pela IA. Toda mudança passa por agir(), então "Desfazer" funciona passo a passo.
 async function executarFerramenta(ji, nome, ent) {
@@ -1732,6 +1817,7 @@ const acoes = {
   carregar: d => carregarDeck(+d.j),
   comecar: () => {
     agir(comecarPartida);
+    if (idxIA() >= 0 && cfgIA.chave) estado.decisaoMao[idxIA()] = 'ficou'; // a IA por API decide a mão ao começar
     ia.feed = [];
     // Com a IA na mesa, ela decide a mão inicial (e joga, se for a primeira)
     if (idxIA() >= 0 && cfgIA.chave) rodarIA(idxIA(), { tipo: 'inicio' });
@@ -1742,7 +1828,33 @@ const acoes = {
   girar: d => { const reabrir = !!$('#modal .modal'); agir(() => { const a = acharInst(J(+d.j), d.u); if (a) a.inst.virada = !a.inst.virada; }); if (reabrir) modalCarta(+d.j, d.u); },
   transformar: d => { agir(() => { const a = acharInst(J(+d.j), d.u); if (a) a.inst.verso = !a.inst.verso; }); modalCarta(+d.j, d.u); },
   cont: d => { agir(() => { const a = acharInst(J(+d.j), d.u); if (!a) return; a.inst.cont ||= {}; a.inst.cont[d.k] = (a.inst.cont[d.k] || 0) + +d.d; }); modalCarta(+d.j, d.u); },
-  mover: d => { agir(() => mover(+d.j, d.u, d.d)); fecharModal(); },
+  mover: d => {
+    // comandante indo para o cemitério ou o exílio: oferece a zona de comando (regra do Commander)
+    const a = acharInst(J(+d.j), d.u);
+    if (a && a.zona !== 'comando' && ['cemiterio', 'exilio'].includes(d.d) && !a.inst.ficha && J(donoIdx(+d.j, a.inst)).comandantes.includes(a.inst.carta)) {
+      return abrirModal(`<h3><span>${esc(nomeDe(a.inst))} é comandante</span>${btFechar}</h3>
+        <p class="sutil">O dono (${esc(J(donoIdx(+d.j, a.inst)).nome)}) prefere a zona de comando? Voltar para lá custa +2 na próxima conjuração.</p>
+        <div class="acoes"><button class="pri" data-a="mover" data-j="${+d.j}" data-u="${esc(d.u)}" data-d="comando">Zona de comando</button>
+        <button data-a="moverSemPerguntar" data-j="${+d.j}" data-u="${esc(d.u)}" data-d="${d.d}">${d.d === 'exilio' ? 'Exílio' : 'Cemitério'}</button></div>`);
+    }
+    agir(() => mover(+d.j, d.u, d.d)); fecharModal();
+  },
+  moverSemPerguntar: d => { agir(() => mover(+d.j, d.u, d.d)); fecharModal(); },
+  salvarNota: d => {
+    const a = acharInst(J(+d.j), d.u); if (!a) return;
+    const t = ($('#inNota').value || '').trim().slice(0, 120);
+    agir(() => { if (t) a.inst.nota = t; else delete a.inst.nota; }, `${nomeDe(a.inst)}: ${t ? `nota "${t}"` : 'nota apagada'}`);
+    modalCarta(+d.j, d.u);
+  },
+  salvarPT: d => {
+    const a = acharInst(J(+d.j), d.u); if (!a) return;
+    const base = ($('#inPtBase').value || '').replace(/\s/g, ''), mod = ($('#inPtMod').value || '').replace(/\s/g, '');
+    if (base && !/^[^/]+\/[^/]+$/.test(base)) { alert('A base deve ter o formato 3/3 (ou */*).'); return; }
+    if (mod && !parPR(mod)) { alert('O bônus deve ter o formato +2/+2 ou -1/-1.'); return; }
+    agir(() => { if (base) a.inst.ptBase = base; else delete a.inst.ptBase; if (mod) a.inst.ptMod = mod; else delete a.inst.ptMod; },
+      `${nomeDe(a.inst)}: P/R ${ptDe(a.inst) || 'sem valor'}`);
+    modalCarta(+d.j, d.u);
+  },
   moverBusca: d => { const daMao = $('#daMao')?.checked; agir(() => mover(+d.j, d.u, d.d, { daMao })); modalBusca(+d.j); },
   vida: d => agir(() => { J(+d.j).vida += +d.d; }, `${J(+d.j).nome}: vida ${+d.d > 0 ? '+' : ''}${d.d} (${J(+d.j).vida + +d.d})`),
   status: d => {
@@ -1767,8 +1879,22 @@ const acoes = {
   comprarMesmo: () => { const ji = comprarPendente; fecharModal(); if (ji != null) agir(() => comprar(ji), `${J(ji).nome} comprou 1 carta`); comprarPendente = null; },
   desvirarTudo: d => agir(() => J(+d.j).zonas.campo.forEach(x => { x.virada = false; }), `${J(+d.j).nome} desvirou tudo`),
   embaralhar: d => { agir(() => embaralhar(J(+d.j).zonas.grimorio), `${J(+d.j).nome} embaralhou o grimório`); if ($('#busca')) modalBusca(+d.j); },
-  mulligan: d => agir(() => { const j = J(+d.j); j.zonas.grimorio.push(...j.zonas.mao); j.zonas.mao = []; embaralhar(j.zonas.grimorio); comprar(+d.j, 7); },
-    `${J(+d.j).nome} fez mulligan (mande as cartas extras para o fundo pelo detalhe da carta)`),
+  mulligan: d => {
+    if (estado.decisaoMao?.[+d.j] === 'ficou') return;
+    const j = J(+d.j); const n = (j.mulligans || 0) + 1, fundo = Math.max(0, n - 1);
+    agir(() => { j.mulligans = n; j.zonas.grimorio.push(...j.zonas.mao); j.zonas.mao = []; embaralhar(j.zonas.grimorio); comprar(+d.j, 7); },
+      `${j.nome} fez mulligan (${n}º)${fundo ? `: mande ${fundo} carta(s) da mão para o fundo do grimório` : ' (o primeiro é grátis)'}`);
+  },
+  ficarMao: d => {
+    if (!estado.decisaoMao || estado.decisaoMao[+d.j] === 'ficou') return;
+    agir(() => { estado.decisaoMao[+d.j] = 'ficou'; }, `${J(+d.j).nome} ficou com a mão`);
+  },
+  resolverAuto: () => {
+    const p = (estado.pilha || []).slice(-1)[0]; if (!p) return;
+    const tipo = cartaDe(p)?.tipo || '';
+    const dest = /creature|artifact|enchantment|land|planeswalker|battle/i.test(tipo) && !/instant|sorcery/i.test(tipo) ? 'campo' : 'cemiterio';
+    agir(() => mover(p.dono, p.uid, dest, { daPilha: true }));
+  },
   buscar: d => modalBusca(+d.j),
   revelarAte: d => modalRevelarAte(+d.j),
   revelarAteIr: d => {
@@ -1799,7 +1925,12 @@ const acoes = {
   entregar: d => {
     const a = acharInst(J(+d.j), d.u); if (!a || a.zona !== 'campo') return;
     const oi = estado.jogadores.findIndex((_, i) => i !== +d.j);
-    agir(() => { J(+d.j).zonas.campo.splice(a.idx, 1); J(oi).zonas.campo.push(a.inst); }, `${nomeDe(a.inst)} passou para a mesa de ${J(oi).nome}`);
+    // muda só o CONTROLADOR: a carta lembra o dono e volta às zonas dele ao sair do campo
+    agir(() => {
+      J(+d.j).zonas.campo.splice(a.idx, 1); J(oi).zonas.campo.push(a.inst);
+      const dono = a.inst.donoOriginal ?? +d.j;
+      if (dono === oi) delete a.inst.donoOriginal; else a.inst.donoOriginal = dono;
+    }, `${nomeDe(a.inst)} passou para a mesa de ${J(oi).nome}`);
     fecharModal();
   },
   anexar: d => {
@@ -1825,9 +1956,19 @@ const acoes = {
     fecharModal();
   },
   passar: () => {
+    // Se o oponente é o Claude pelo conector, ele pode responder no fim do turno antes de a vez mudar de verdade
+    const prox = (estado.vez + 1) % estado.jogadores.length;
+    if (!estado.prioridade && J(estado.vez).controle !== 'ia' && J(prox).controle === 'ia' && sync.ativo && !cfgIA.chave) {
+      agir(() => { estado.etapa = 'fim'; estado.prioridade = { de: estado.vez, para: prox }; }, `${J(estado.vez).nome} passou a vez: esperando ${J(prox).nome} responder no fim do turno`);
+      return;
+    }
     agir(passarVez, 'Passou a vez');
     // Se a vez caiu na IA, ela começa sozinha (quando essa opção está ligada)
     if (J(estado.vez).controle === 'ia' && cfgIA.autoTurno && cfgIA.chave) rodarIA(estado.vez);
+  },
+  passarAgora: () => {
+    if (!estado.prioridade) return;
+    agir(() => { estado.vez = estado.prioridade.de; trocarVez(); }, `Sem respostas: a vez passou para ${J((estado.prioridade.de + 1) % estado.jogadores.length).nome}`);
   },
   desfazer: () => { if (!pilhaDesfazer.length || iaAgindo()) return; estado = JSON.parse(pilhaDesfazer.pop()); salvar(); fecharModal(); render(); },
   historico: modalHistorico,

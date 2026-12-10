@@ -15,6 +15,8 @@ export interface Ficha {
   img?: string;
   imgP?: string;
   link?: string;
+  // face de trás, quando a ficha tem duas faces (Incubator // Phyrexian)
+  verso?: { nome: string; tipo?: string; texto?: string; pt?: string; img?: string; imgP?: string };
 }
 
 // Uma carta (ou ficha) em alguma zona.
@@ -28,6 +30,10 @@ export interface Inst {
   imposto?: number; // vezes que o comandante foi conjurado
   revelada?: boolean; // carta da mão mostrada ao oponente
   anexa?: string; // uid da permanente a que esta está anexada (equipamento, aura...)
+  donoOriginal?: number; // índice do dono quando outro jogador a controla (Control Magic, Donate...)
+  nota?: string; // escolha feita ao entrar ("Windcrag Siege: Mardu"), em destaque na carta
+  ptBase?: string; // P/R base informado à mão ("3/3"), no lugar do impresso
+  ptMod?: string; // modificador de P/R ("+2/+2"), somado ao base e aos marcadores +1/+1
 }
 
 // Carta que está na pilha (esperando para resolver).
@@ -48,6 +54,7 @@ export interface Jogador {
   vida: number;
   veneno: number;
   radiacao?: number; // marcadores de radiação
+  mulligans?: number; // quantos mulligans a pessoa fez
   anel?: number; // quantas vezes o Anel tentou o jogador (0 a 4)
   bencao?: boolean; // bênção da cidade (city's blessing)
   danoCmd: Record<string, number>; // "indiceDoDono:idDaCarta" -> dano recebido
@@ -73,6 +80,8 @@ export interface Estado {
   etapa?: string | null; // etapa do turno (ver ETAPAS em logica.ts)
   pilha?: ItemPilha[];
   mensagens?: Mensagem[];
+  decisaoMao?: Array<'pendente' | 'ficou'>; // etapa de mulligan: uma decisão por jogador
+  prioridade?: { de: number; para: number } | null; // `de` passou a vez e espera `para` responder
 }
 
 // Dados de uma carta do Scryfall, no formato enxuto da mesa.

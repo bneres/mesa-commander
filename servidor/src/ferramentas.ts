@@ -28,6 +28,8 @@ O que é oculto: do oponente você só vê quantas cartas ele tem na mão e no g
 
 A sua vez: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7 e passar_vez. Use passar_fase para marcar a etapa do turno. No combate, declare os atacantes virando-os e pergunte à pessoa, no chat, como ela bloqueia; depois resolva o dano você mesmo. Na vez da pessoa, só aja quando ela falar com você (bloqueios, respostas).
 
+Início da partida: veja ver_mesa (decisaoDaMao); faça mulligan se quiser e termine com ficar_com_a_mao. No fim do turno da pessoa, se ver_mesa mostrar "prioridade", responda se quiser e chame passar_prioridade. Mágica na pilha que resolve: resolver_pilha. Escolhas de entrada: anotar. P/R diferente do impresso: definir_pt. A carta roubada (enviar_para_mesa) sempre volta às zonas do dono.
+
 Use "mensagem" para escrever uma frase curta no painel da mesa (o que está fazendo, uma pergunta). Fale em português do Brasil, jogue para ganhar e sem trapacear.`;
 
 type Forma = z.ZodRawShape;
@@ -134,16 +136,17 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ tipo, quantidade, destino_achadas, destino_resto }) => jogada((m, a) => L.revelarAte(m, a, tipo, quantidade ?? 1, destino_achadas, destino_resto)));
 
   ferramenta('jogar_carta', 'Jogar uma carta',
-    'Joga uma carta da mão, do comando, do seu cemitério (flashback) ou do exílio (foretell...) para o campo, a pilha (com alvo opcional) ou o cemitério. Outras zonas: mover_carta. Pague o custo virando terrenos.',
+    'Joga uma carta da mão, do comando, do seu cemitério (flashback) ou do exílio (foretell...) para o campo, a pilha (com alvo opcional) ou o cemitério. Outras zonas: mover_carta. Pague o custo virando terrenos. Planeswalker entra com a lealdade inicial automaticamente: NÃO some a lealdade inicial com marcadores (só as habilidades de lealdade depois).',
     {
       uid,
       destino: z.enum(['campo', 'pilha', 'cemiterio']).describe('campo: permanentes; pilha: mágicas que esperam resolver; cemiterio: mágica já resolvida ou descarte.'),
-      alvo: z.string().optional().describe('Alvo da mágica: o uid de uma carta ou um texto livre (ex.: "o jogador", "toda criatura"). Só vale para a pilha.')
+      alvo: z.string().optional().describe('Alvo da mágica: o uid de uma carta ou um texto livre (ex.: "o jogador", "toda criatura"). Só vale para a pilha.'),
+      entra_virada: z.boolean().optional().describe('true se a permanente entra no campo virada (terrenos "entra virado", Treasure Cove...). Só vale para o campo.')
     }, {},
-    ({ uid, destino, alvo }) => jogada((m, a) => L.jogarCarta(m, a, uid, destino, alvo)));
+    ({ uid, destino, alvo, entra_virada }) => jogada((m, a) => L.jogarCarta(m, a, uid, destino, alvo, entra_virada ?? false)));
 
   ferramenta('mover_carta', 'Mover uma carta entre zonas',
-    'Move uma carta pelo uid. Suas: de qualquer zona a qualquer destino (comando só para o comandante). Do oponente: só campo ou pilha; vão às zonas do dono. "topo"/"fundo" = grimório do dono.',
+    'Move uma carta pelo uid. Suas: de qualquer zona a qualquer destino (comando só para o comandante). Do oponente: só campo ou pilha (e o comandante dele, do cemitério/exílio, para a zona de comando). A carta sempre vai às zonas do DONO, mesmo se você a controla (Control Magic). \"topo\"/\"fundo\" = grimório do dono.',
     { uid, destino: z.enum(['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando', 'pilha']) }, {},
     ({ uid, destino }) => jogada((m, a) => L.moverCarta(m, a, uid, destino)));
 
@@ -182,7 +185,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ comandante_uid, quem_recebe, quantidade }) => jogada((m, a) => L.danoComandante(m, a, comandante_uid, quem_recebe, quantidade)));
 
   ferramenta('marcadores', 'Marcadores em uma carta',
-    'Põe (delta positivo) ou tira (negativo) marcadores numa permanente do campo, como +1/+1, Lealdade ou Carga.',
+    'Põe (delta positivo) ou tira (negativo) marcadores numa permanente do campo, como +1/+1, Lealdade ou Carga. A lealdade inicial do planeswalker já vem sozinha ao entrar em campo: use \"Lealdade\" só para as habilidades dele (+1, −3...).',
     { uid, tipo: z.string().min(1).max(20).describe('Ex.: "+1/+1", "Lealdade", "Carga", "Outro" ou o nome do marcador.'), delta: z.number().int() }, {},
     ({ uid, tipo, delta }) => jogada((m, a) => L.marcadores(m, a, uid, tipo, delta)));
 
@@ -206,7 +209,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ uid, revelar }) => jogada((m, a) => L.revelarCarta(m, a, uid, revelar ?? true)));
 
   ferramenta('enviar_para_mesa', 'Passar permanente para a mesa de outro jogador',
-    'Passa uma permanente do campo para a mesa do oponente (Donate) ou para a sua (Control Magic). Marcadores e anexos vão junto.',
+    'Passa uma permanente do campo para a mesa do oponente (Donate) ou para a sua (Control Magic). Só o controle muda: a carta continua sendo do dono e, ao sair do campo, vai às zonas dele. Marcadores e anexos vão junto.',
     { uid, para: z.enum(['eu', 'oponente']) }, {},
     ({ uid, para }) => jogada((m, a) => L.enviarParaMesa(m, a, uid, para)));
 
@@ -216,7 +219,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ uid, alvo_uid }) => jogada((m, a) => L.anexar(m, a, uid, alvo_uid)));
 
   ferramenta('transformar', 'Transformar carta de duas faces',
-    'Vira uma carta sua de duas faces, no campo, para a outra face.',
+    'Vira uma carta ou ficha sua de duas faces (Incubator // Phyrexian...), no campo, para a outra face.',
     { uid }, {},
     ({ uid }) => jogada((m, a) => L.transformar(m, a, uid)));
 
@@ -226,9 +229,30 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     () => jogada((m, a) => L.embaralharGrimorio(m, a)));
 
   ferramenta('mulligan', 'Fazer mulligan',
-    'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. No Commander o primeiro mulligan é grátis; para os seguintes, mande uma carta para o fundo com mover_carta.',
+    'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. O primeiro mulligan é grátis; a partir do segundo, mande uma carta por mulligan extra para o fundo (mover_carta, destino "fundo"). Depois, ficar_com_a_mao.',
     {}, {},
     () => jogada((m, a) => L.mulligan(m, a)));
+
+  ferramenta('ficar_com_a_mao', 'Ficar com a mão (fim do mulligan)',
+    'Diz que você ficou com a mão atual. A mesa mostra à pessoa se você já decidiu; ver_mesa mostra se ela já decidiu (decisaoDaMao). Comece a jogar só quando os dois tiverem decidido.',
+    {}, {},
+    () => jogada((m, a) => L.ficarComAMao(m, a)));
+
+  ferramenta('resolver_pilha', 'Resolver a pilha',
+    'Resolve uma mágica da pilha (a do topo, se não disser o uid): permanentes vão ao campo e instantâneas/feitiços ao cemitério do dono. destino força outra zona (ex.: exilio). Vale para mágicas de qualquer jogador.',
+    { uid: z.string().min(1).optional().describe('uid da mágica na pilha. Omita para resolver a do topo (a última).'),
+      destino: z.enum(['campo', 'cemiterio', 'exilio', 'mao']).optional() }, {},
+    ({ uid, destino }) => jogada((m, a) => L.resolverPilha(m, a, uid, destino)));
+
+  ferramenta('anotar', 'Anotar numa carta',
+    'Põe uma nota curta, em destaque, numa permanente do campo (de qualquer jogador): escolhas feitas ao entrar ("Mardu", "Elfo", "nome escolhido: ..."). Texto vazio apaga.',
+    { uid, texto: z.string().max(120) }, {},
+    ({ uid, texto }) => jogada((m, a) => L.anotar(m, a, uid, texto)));
+
+  ferramenta('definir_pt', 'Definir força/resistência',
+    'Ajusta o P/R de uma permanente do campo: base substitui o impresso (ficha X/X, "*/*") e modificador ("+2/+2") soma por cima, junto com os marcadores +1/+1. O P/R mostrado = base + marcadores + modificador. Texto vazio apaga.',
+    { uid, base: z.string().max(10).optional().describe('Ex.: "3/3".'), modificador: z.string().max(10).optional().describe('Ex.: "+2/+2" ou "-1/-1".') }, {},
+    ({ uid, base, modificador }) => jogada((m, a) => L.definirPT(m, a, uid, base, modificador)));
 
   /* ----- Turno ----- */
   ferramenta('passar_fase', 'Passar para a próxima etapa do turno',
@@ -237,9 +261,14 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ para }) => jogada((m, a) => L.passarFase(m, a, para)));
 
   ferramenta('passar_vez', 'Passar a vez',
-    'Termina o seu turno e passa a vez para o oponente. Só funciona na sua vez. Antes, descarte até ficar com 7 cartas na mão.',
+    'Termina o seu turno e passa a vez para o oponente (que começa na etapa de desvirar). Só funciona na sua vez. Antes, descarte até ficar com 7 cartas na mão.',
     {}, {},
     () => jogada((m, a) => L.passarVez(m, a)));
+
+  ferramenta('passar_prioridade', 'Passar a prioridade (fim do turno do oponente)',
+    'Quando a pessoa passa a vez, a mesa espera você responder no fim do turno dela (ver_mesa mostra "prioridade"). Jogue o que quiser e chame esta ferramenta para a vez passar de verdade para você.',
+    {}, {},
+    () => jogada((m, a) => L.passarPrioridade(m, a)));
 
   ferramenta('mensagem', 'Escrever no painel da mesa',
     'Escreve um texto curto (até 500 caracteres) no painel da mesa, que a pessoa lê na hora: o que você vai fazer, uma pergunta de bloqueio, um comentário. Não substitui a conversa no chat.',
@@ -251,7 +280,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   const pt = (s?: string) => (s ?? '').replace(/\s/g, '');
   const ACOES: Record<string, { forma: z.ZodTypeAny; roda: (m: Mesa, a: Ator, x: any, ficha?: Ficha | null) => unknown }> = {
     comprar: { forma: z.object({ quantidade: z.number().int().min(1).max(20).optional(), efeito: z.boolean().optional() }), roda: (m, a, x) => L.comprar(m, a, x.quantidade ?? 1, x.efeito ?? false) },
-    jogar_carta: { forma: z.object({ uid, destino: z.enum(['campo', 'pilha', 'cemiterio']), alvo: z.string().optional() }), roda: (m, a, x) => L.jogarCarta(m, a, x.uid, x.destino, x.alvo) },
+    jogar_carta: { forma: z.object({ uid, destino: z.enum(['campo', 'pilha', 'cemiterio']), alvo: z.string().optional(), entra_virada: z.boolean().optional() }), roda: (m, a, x) => L.jogarCarta(m, a, x.uid, x.destino, x.alvo, x.entra_virada ?? false) },
     mover_carta: { forma: z.object({ uid, destino: z.enum(['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando', 'pilha']) }), roda: (m, a, x) => L.moverCarta(m, a, x.uid, x.destino) },
     virar: { forma: z.object({ uids: z.array(uid).min(1).max(30) }), roda: (m, a, x) => L.virar(m, a, x.uids, true) },
     desvirar: { forma: z.object({ uids: z.array(uid).max(30).optional() }), roda: (m, a, x) => (x.uids?.length ? L.virar(m, a, x.uids, false) : L.desvirarTudo(m, a)) },
@@ -268,6 +297,11 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     revelar_ate: { forma: z.object({ tipo: z.string().min(1).max(30), quantidade: z.number().int().min(1).max(10).optional(), destino_achadas: z.enum(['mao', 'campo', 'cemiterio', 'exilio', 'topo', 'fundo']).optional(), destino_resto: z.enum(['fundo', 'cemiterio', 'exilio', 'mao']).optional() }),
       roda: (m, a, x) => L.revelarAte(m, a, x.tipo, x.quantidade ?? 1, x.destino_achadas, x.destino_resto) },
     status: { forma: z.object({ jogador: quem, status: z.enum(L.STATUS), delta: z.number().int().optional(), ativo: z.boolean().optional() }), roda: (m, a, x) => L.ajustarStatus(m, a, x.jogador, x.status, x.delta, x.ativo) },
+    resolver_pilha: { forma: z.object({ uid: z.string().min(1).optional(), destino: z.enum(['campo', 'cemiterio', 'exilio', 'mao']).optional() }), roda: (m, a, x) => L.resolverPilha(m, a, x.uid, x.destino) },
+    anotar: { forma: z.object({ uid, texto: z.string().max(120) }), roda: (m, a, x) => L.anotar(m, a, x.uid, x.texto) },
+    definir_pt: { forma: z.object({ uid, base: z.string().max(10).optional(), modificador: z.string().max(10).optional() }), roda: (m, a, x) => L.definirPT(m, a, x.uid, x.base, x.modificador) },
+    ficar_com_a_mao: { forma: z.object({}), roda: (m, a) => L.ficarComAMao(m, a) },
+    passar_prioridade: { forma: z.object({}), roda: (m, a) => L.passarPrioridade(m, a) },
     embaralhar: { forma: z.object({}), roda: (m, a) => L.embaralharGrimorio(m, a) },
     passar_fase: { forma: z.object({ para: z.enum(['desvirar', 'manutencao', 'compra', 'principal1', 'combate', 'principal2', 'fim']).optional() }), roda: (m, a, x) => L.passarFase(m, a, x.para) },
     mensagem: { forma: z.object({ texto: z.string().min(1).max(500) }), roda: (m, a, x) => L.mensagem(m, a, x.texto) }

@@ -24,7 +24,7 @@ export const nomeOficialFicha = (nome: string): string => FICHAS_PT[semAcento(no
 interface CartaScryfall {
   name: string; type_line?: string; oracle_text?: string; power?: string; toughness?: string; colors?: string[];
   image_uris?: { normal?: string; small?: string }; scryfall_uri?: string; layout?: string; oversized?: boolean;
-  card_faces?: Array<{ oracle_text?: string; type_line?: string; power?: string; toughness?: string; colors?: string[]; image_uris?: { normal?: string; small?: string } }>;
+  card_faces?: Array<{ name?: string; oracle_text?: string; type_line?: string; power?: string; toughness?: string; colors?: string[]; image_uris?: { normal?: string; small?: string } }>;
 }
 
 export function consultaFicha(nome: string, pt: string, cor: string, estrito: boolean): string {
@@ -39,13 +39,22 @@ export function consultaFicha(nome: string, pt: string, cor: string, estrito: bo
   return `${API}/cards/search?q=${encodeURIComponent(q)}&unique=cards&order=released&dir=desc`;
 }
 
-export function dadosDaFicha(c: CartaScryfall): Required<Ficha> {
+export type FichaScryfall = Required<Omit<Ficha, 'verso'>> & Pick<Ficha, 'verso'>;
+
+export function dadosDaFicha(c: CartaScryfall): FichaScryfall {
   const f0 = c.card_faces?.[0];
   const img = c.image_uris || f0?.image_uris || {};
   const cores = c.colors || f0?.colors || [];
   const poder = c.power != null ? `${c.power}/${c.toughness}` : f0?.power != null ? `${f0.power}/${f0.toughness}` : '';
+  // ficha de duas faces (Incubator // Phyrexian): guarda a face de trás para a ficha poder transformar
+  const f1 = c.card_faces?.[1];
+  const verso = f0 && f1 && f1.image_uris?.normal ? {
+    nome: (f1.name || '').trim() || 'Verso', tipo: f1.type_line || '', texto: f1.oracle_text || '',
+    pt: f1.power != null ? `${f1.power}/${f1.toughness}` : '', img: f1.image_uris.normal, imgP: f1.image_uris.small || f1.image_uris.normal
+  } : undefined;
   return {
-    nome: c.name, tipo: c.type_line || f0?.type_line || '',
+    ...(verso ? { verso } : {}),
+    nome: f0 && f1 ? (f0.name || c.name) : c.name, tipo: c.type_line || f0?.type_line || '',
     texto: c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text || '').filter(Boolean).join('\n// \n'),
     pt: poder, cor: cores.length > 1 ? 'M' : (cores[0] || 'C'),
     img: img.normal || '', imgP: img.small || img.normal || '', link: c.scryfall_uri || ''
@@ -60,11 +69,11 @@ export function melhorFicha(lista: CartaScryfall[], pt: string, cor: string): Ca
 }
 
 // Memória do isolate: o mesmo token (ex.: Tesouro) não vai ao Scryfall duas vezes
-const memoria = new Map<string, Required<Ficha>>();
+const memoria = new Map<string, FichaScryfall>();
 
 // Procura a ficha: primeiro com P/R e cor pedidos, depois só pelo nome. Devolve null se o Scryfall
 // não responder (ou não tiver a ficha): a ficha é criada só com o que foi informado.
-export async function buscarFicha(nome: string, pt = '', cor = '', buscar: Buscador = fetch): Promise<Required<Ficha> | null> {
+export async function buscarFicha(nome: string, pt = '', cor = '', buscar: Buscador = fetch): Promise<FichaScryfall | null> {
   const oficial = nomeOficialFicha(nome);
   const chave = `${semAcento(oficial)}|${pt}|${cor}`;
   const guardada = memoria.get(chave);

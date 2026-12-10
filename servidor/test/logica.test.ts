@@ -441,12 +441,11 @@ describe('turno', () => {
     expect(() => L.passarFase(m, ator)).toThrow(/passar_vez/);
     expect(() => L.passarFase(m, ator, 'inexistente')).toThrow(/Etapa desconhecida/);
   });
-  it('passar_vez so na sua vez; incrementa o turno quando volta ao jogador 0', () => {
+  it('passar_vez so na sua vez; cada vez conta um turno e comeca em desvirar', () => {
     expect(() => L.passarVez(m, ator)).toThrow(/Não é a sua vez/);
     m.estado.vez = 1; m.estado.etapa = 'combate';
-    expect(L.passarVez(m, ator)).toMatch(/vez de Bielan \(turno 2\)/);
-    expect(m.estado).toMatchObject({ vez: 0, turno: 2 });
-    expect(m.estado.etapa).toBeUndefined();
+    expect(L.passarVez(m, ator)).toMatch(/vez de Bielan \(turno 2/);
+    expect(m.estado).toMatchObject({ vez: 0, turno: 2, etapa: 'desvirar' });
   });
   it('mensagem vai para o painel e para o historico', () => {
     L.mensagem(m, ator, '  Vou atacar com a Dina.  ');

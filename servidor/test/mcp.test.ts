@@ -2,7 +2,7 @@
 import { SELF } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
 import { limparMemoriaFichas } from '../src/scryfall';
-import { chamar, conectar, criarPartida, lerEstado, BASE } from './ajuda';
+import { chamar, conectar, criarPartida, gravarEstado, lerEstado, BASE } from './ajuda';
 import { estadoEmJogo, segredoDeExemplo } from './fixtures';
 
 // Cada teste usa a sua própria partida (segredo diferente).
@@ -24,7 +24,8 @@ describe('protocolo MCP', () => {
     const { tools } = await cliente.listTools();
     const lista = tools.map(t => t.name);
     for (const esperada of ['ver_mesa', 'ver_minha_mao', 'comprar', 'jogar_carta', 'mover_carta', 'virar', 'desvirar', 'ajustar_vida',
-      'dano_comandante', 'marcadores', 'criar_ficha', 'anexar', 'revelar_carta', 'revelar_ate', 'executar_acoes', 'enviar_para_mesa', 'status', 'embaralhar', 'passar_fase', 'passar_vez', 'mensagem']) {
+      'dano_comandante', 'marcadores', 'criar_ficha', 'anexar', 'revelar_carta', 'revelar_ate', 'executar_acoes', 'enviar_para_mesa', 'status', 'embaralhar', 'passar_fase', 'passar_vez', 'mensagem',
+      'resolver_pilha', 'anotar', 'definir_pt', 'ficar_com_a_mao', 'passar_prioridade']) {
       expect(lista, esperada).toContain(esperada);
     }
     // descricoes em portugues e consultas marcadas como somente leitura
@@ -197,10 +198,9 @@ describe('jogadas', () => {
     await chamar(cliente, 'passar_fase');
     expect((await estadoAtual(segredo)).estado.etapa).toBe('manutencao');
     const r = await chamar(cliente, 'passar_vez');
-    expect(r.texto).toMatch(/vez de Bielan \(turno 2\)/);
+    expect(r.texto).toMatch(/vez de Bielan \(turno 2/);
     const e = (await estadoAtual(segredo)).estado;
-    expect(e).toMatchObject({ vez: 0, turno: 2 });
-    expect(e.etapa).toBeUndefined();
+    expect(e).toMatchObject({ vez: 0, turno: 2, etapa: 'desvirar' });
   });
 
   it('mensagem aparece no estado (painel da mesa)', async () => {
@@ -310,6 +310,37 @@ describe('menos chamadas: resumo, ver_mesa desde e executar_acoes', () => {
     const depois = await estadoAtual(segredo);
     expect(depois.revisao).toBe(antes + 1);
     expect(depois.estado.jogadores[1].zonas.campo[0]).toMatchObject({ uid: floresta, virada: true });
+  });
+
+  it('ferramentas novas: entra_virada, nota, P/R, resolver pilha, mulligan e prioridade pelo conector', async () => {
+    const { segredo, cliente } = await novaPartida('rodada');
+    const e0 = (await estadoAtual(segredo)).estado;
+    const floresta = uidDaMao(e0, 'Forest', nomes), urso = uidDaMao(e0, 'Grizzly Bears', nomes), raio = uidDaMao(e0, 'Lightning Bolt', nomes);
+    const r = await chamar(cliente, 'executar_acoes', { acoes: [
+      { ferramenta: 'jogar_carta', uid: floresta, destino: 'campo', entra_virada: true },
+      { ferramenta: 'jogar_carta', uid: urso, destino: 'campo' },
+      { ferramenta: 'anotar', uid: urso, texto: 'Mardu' },
+      { ferramenta: 'definir_pt', uid: urso, modificador: '+1/+1' },
+      { ferramenta: 'jogar_carta', uid: raio, destino: 'pilha', alvo: 'o oponente' },
+      { ferramenta: 'resolver_pilha' },
+      { ferramenta: 'ficar_com_a_mao' }
+    ] });
+    expect(r.erro, r.texto).toBe(false);
+    const e = (await estadoAtual(segredo)).estado;
+    const campo = e.jogadores[1].zonas.campo;
+    expect(campo.find((x: any) => x.uid === floresta).virada).toBe(true);
+    expect(campo.find((x: any) => x.uid === urso)).toMatchObject({ nota: 'Mardu', ptMod: '+1/+1' });
+    expect(e.jogadores[1].zonas.cemiterio.map((x: any) => x.uid)).toContain(raio);
+    // prioridade: a pessoa passou a vez e o Claude responde
+    const p = (await estadoAtual(segredo));
+    p.estado.vez = 0; p.estado.prioridade = { de: 0, para: 1 };
+    const gr = await gravarEstado(segredo, p.revisao, p.estado);
+    expect(gr.status).toBe(200);
+    const v = await chamar(cliente, 'ver_mesa');
+    expect(v.json.prioridade).toMatch(/passar_prioridade/);
+    const pp = await chamar(cliente, 'passar_prioridade');
+    expect(pp.erro).toBe(false);
+    expect((await estadoAtual(segredo)).estado).toMatchObject({ vez: 1, etapa: 'desvirar' });
   });
 
   it('executar_acoes e tudo ou nada: uma falha nao aplica nenhuma e diz qual foi', async () => {

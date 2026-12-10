@@ -61,9 +61,27 @@ export function horaNoFuso(agora: Date, fuso = 'America/Sao_Paulo'): string {
 // Relógio e fuso usados no histórico. Os testes trocam o relógio por um fixo.
 export const relogio = { agora: () => new Date(), fuso: 'America/Sao_Paulo' };
 
+// Face atual de uma ficha (a de trás, se ela foi transformada e tem verso)
+export const faceFicha = (inst: Inst) => (inst.ficha && inst.verso && inst.ficha.verso ? { ...inst.ficha, ...inst.ficha.verso } : inst.ficha);
 export const nomeDe = (m: Mesa, inst: Inst): string =>
-  inst.ficha ? inst.ficha.nome : (inst.carta ? m.cartas[inst.carta]?.nome : undefined) || 'Carta';
+  inst.ficha ? faceFicha(inst)!.nome : (inst.carta ? m.cartas[inst.carta]?.nome : undefined) || 'Carta';
 const cartaDe = (m: Mesa, inst: Inst): CartaInfo | undefined => (inst.carta ? m.cartas[inst.carta] : undefined);
+
+// P/R que vale agora: o base (informado à mão ou o impresso) + marcadores +1/+1 + modificador.
+// Se o base não é numérico (como "*/*"), devolve o base e mostra o bônus ao lado.
+const parPR = (t: string) => { const r = /^\s*([+-]?\d+)\s*\/\s*([+-]?\d+)\s*$/.exec(t); return r ? [+r[1], +r[2]] : null; };
+export function ptEfetivo(m: Mesa, inst: Inst): string {
+  const c = cartaDe(m, inst);
+  const base = inst.ptBase || (inst.ficha ? faceFicha(inst)!.pt : c?.pt) || '';
+  const mc = inst.cont?.['+1/+1'] || 0;
+  const mod = parPR(inst.ptMod || '') || [0, 0];
+  const bonus = [mc + mod[0], mc + mod[1]];
+  if (!base) return '';
+  if (!bonus[0] && !bonus[1]) return base;
+  const b = parPR(base);
+  if (b) return `${b[0] + bonus[0]}/${b[1] + bonus[1]}`;
+  return `${base} (${bonus[0] >= 0 ? '+' : ''}${bonus[0]}/${bonus[1] >= 0 ? '+' : ''}${bonus[1]})`;
+}
 
 /* ---------- Quem é quem ---------- */
 
@@ -138,10 +156,14 @@ export type Destino = ZonaNome | 'topo' | 'fundo' | 'pilha';
 // Devolve o texto para o histórico.
 export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: string): string {
   const { estado } = m;
-  const jog = estado.jogadores[lugar.ji];
   const inst = lugar.inst;
+  // a carta volta às zonas do DONO, mesmo que outro jogador a controle no campo; no campo fica com quem controla
+  const donoIdx = destino === 'campo' ? lugar.ji : (inst.donoOriginal ?? lugar.ji);
+  const jog = estado.jogadores[donoIdx];
   if (lugar.zona === 'pilha') estado.pilha!.splice(lugar.idx, 1);
-  else jog.zonas[lugar.zona].splice(lugar.idx, 1);
+  else estado.jogadores[lugar.ji].zonas[lugar.zona].splice(lugar.idx, 1);
+  if (destino !== 'campo') delete inst.donoOriginal;
+  if (destino !== 'campo') { delete inst.nota; delete inst.ptBase; delete inst.ptMod; }
   // a carta deixa de ser "item da pilha": tira os campos extras
   delete (inst as Partial<ItemPilha>).dono; delete (inst as Partial<ItemPilha>).alvo;
   delete inst.revelada; // ao mudar de zona a carta volta a ser oculta
@@ -153,7 +175,7 @@ export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: str
   if (lugar.zona === 'comando' && (destino === 'campo' || destino === 'pilha')) inst.imposto = (inst.imposto || 0) + 1;
 
   if (destino === 'pilha') {
-    (estado.pilha ??= []).push({ ...inst, dono: lugar.ji, ...(alvo ? { alvo } : {}) });
+    (estado.pilha ??= []).push({ ...inst, dono: donoIdx, ...(alvo ? { alvo } : {}) });
   } else if (jog.maoOculta && (destino === 'mao' || destino === 'topo' || destino === 'fundo')) {
     // mão oculta: as cartas ficam misturadas no grimório e só se conta quantas há na mão
     jog.zonas.grimorio.push(inst); ordenarPool(m, jog.zonas.grimorio);
@@ -168,7 +190,9 @@ export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: str
   if (destino === 'campo' && lugar.zona !== 'campo' && leal && !inst.cont?.Lealdade) { inst.cont = { ...inst.cont, Lealdade: leal }; extra = ` com ${leal} de lealdade`; }
 
   const rot = destino === 'topo' ? 'o topo do grimório' : destino === 'fundo' ? 'o fundo do grimório' : ZONAS[destino].toLowerCase();
-  return `${nomeDe(m, inst)} (${jog.nome}) → ${rot}${extra}`;
+  const dica = ['cemiterio', 'exilio', 'mao', 'topo', 'fundo'].includes(destino) && inst.carta && jog.comandantes.includes(inst.carta)
+    ? ' [é um comandante: se o dono quiser, mova para a zona de comando]' : '';
+  return `${nomeDe(m, inst)} (${jog.nome}) → ${rot}${extra}${dica}`;
 }
 
 // Descreve um alvo: se for o uid de uma carta, usa o nome dela; senão, o texto livre.
@@ -185,16 +209,21 @@ export function cartaParaIA(m: Mesa, jog: Jogador, inst: Inst, comTexto: boolean
   const c = cartaDe(m, inst);
   const o: Record<string, unknown> = { uid: inst.uid, nome: nomeDe(m, inst) };
   if (inst.ficha) {
+    const f = faceFicha(inst)!;
     o.ficha = true;
-    if (inst.ficha.tipo) o.tipo = inst.ficha.tipo;
-    if (inst.ficha.pt) o.pt = inst.ficha.pt;
-    if (comTexto && inst.ficha.texto) o.texto = inst.ficha.texto;
+    if (f.tipo) o.tipo = f.tipo;
+    if (comTexto && f.texto) o.texto = f.texto;
+    if (inst.ficha.verso) o.duasFaces = true;
   } else if (c) {
     if (c.custo) o.custo = c.custo;
     o.tipo = c.tipo;
-    if (c.pt) o.pt = c.pt;
     if (comTexto && c.texto) o.texto = c.texto;
   }
+  const pt = ptEfetivo(m, inst);
+  if (pt) o.pt = pt;
+  if (inst.ptBase || inst.ptMod) o.ptManual = { ...(inst.ptBase ? { base: inst.ptBase } : {}), ...(inst.ptMod ? { modificador: inst.ptMod } : {}) };
+  if (inst.nota) o.nota = inst.nota;
+  if (inst.donoOriginal !== undefined) o.dono = m.estado.jogadores[inst.donoOriginal]?.nome;
   if (inst.virada) o.virada = true;
   if (inst.revelada) o.revelada = true;
   if (inst.verso) o.transformada = true;
@@ -203,7 +232,8 @@ export function cartaParaIA(m: Mesa, jog: Jogador, inst: Inst, comTexto: boolean
   if (anexos.length) o.anexos = anexos;
   const marc = Object.entries(inst.cont || {}).filter(([, v]) => v);
   if (marc.length) o.marcadores = Object.fromEntries(marc);
-  if (!inst.ficha && inst.carta && jog.comandantes.includes(inst.carta)) {
+  const donoCmd = inst.donoOriginal !== undefined ? m.estado.jogadores[inst.donoOriginal] ?? jog : jog;
+  if (!inst.ficha && inst.carta && donoCmd.comandantes.includes(inst.carta)) {
     o.comandante = true;
     o.impostoAPagar = (inst.imposto || 0) * 2;
   }
@@ -246,6 +276,10 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     fase: estado.fase, turno: estado.turno, vezDe: estado.jogadores[estado.vez]?.nome, ehSuaVez: estado.vez === ji,
     etapa: estado.etapa ? { id: estado.etapa, nome: nomeEtapa(estado.etapa) } : null,
     primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0,
+    ...(estado.decisaoMao?.includes('pendente') ? { decisaoDaMao: { voce: estado.decisaoMao[ji], oponente: estado.decisaoMao[oi] } } : {}),
+    ...(estado.prioridade ? { prioridade: estado.prioridade.para === ji
+      ? `${estado.jogadores[estado.prioridade.de].nome} passou a vez e espera a sua resposta: jogue o que quiser (instantâneas) e depois chame passar_prioridade.`
+      : 'Você passou a vez; aguardando a resposta do oponente.' } : {}),
     // a sua mão aparece; a do oponente é só uma quantidade
     voce: { ...publico(eu), mao: eu.zonas.mao.map(x => cartaParaIA(m, eu, x, comTexto)) },
     // do oponente só se vê a quantidade de cartas na mão, mais as que ele revelou
@@ -308,7 +342,7 @@ export function comprar(m: Mesa, ator: Ator, quantidade: number, efeito = false)
 }
 
 // Joga uma carta da mão (ou o comandante, que sai da zona de comando)
-export function jogarCarta(m: Mesa, ator: Ator, uid: string, destino: 'campo' | 'pilha' | 'cemiterio', alvo?: string) {
+export function jogarCarta(m: Mesa, ator: Ator, uid: string, destino: 'campo' | 'pilha' | 'cemiterio', alvo?: string, entraVirada = false) {
   const a = exigirCarta(m.estado, uid);
   // da mão, do comando e também do cemitério e do exílio (flashback, retrace, foretell, "pode ser jogada do exílio"...)
   if (a.ji !== ator.ji || !['mao', 'comando', 'cemiterio', 'exilio'].includes(a.zona)) {
@@ -318,22 +352,25 @@ export function jogarCarta(m: Mesa, ator: Ator, uid: string, destino: 'campo' | 
   const doComando = a.zona === 'comando';
   const texto = moverInterno(m, a, destino, textoAlvo);
   const imposto = a.inst.imposto || 0;
+  if (entraVirada && destino === 'campo') a.inst.virada = true; // "entra no campo virada"
   const deOnde = a.zona === 'cemiterio' ? ' (do cemitério)' : a.zona === 'exilio' ? ' (do exílio)' : '';
-  registrar(m.estado, ator.autor, `jogou${deOnde} ${texto}${textoAlvo ? ` — alvo: ${textoAlvo}` : ''}`);
-  return `${nomeDe(m, a.inst)} foi para ${ZONAS[destino].toLowerCase()}${textoAlvo ? ` com alvo ${textoAlvo}` : ''}.` +
+  registrar(m.estado, ator.autor, `jogou${deOnde} ${texto}${entraVirada && destino === 'campo' ? ' (entrou virada)' : ''}${textoAlvo ? ` — alvo: ${textoAlvo}` : ''}`);
+  return `${nomeDe(m, a.inst)} foi para ${ZONAS[destino].toLowerCase()}${entraVirada && destino === 'campo' ? ' virada' : ''}${textoAlvo ? ` com alvo ${textoAlvo}` : ''}.` +
     (doComando ? ` Imposto de comandante pago agora: +${(imposto - 1) * 2}; na próxima vez será +${imposto * 2}.` : '') +
     (destino === 'pilha' ? ' Quando resolver, use mover_carta para levá-la ao campo ou ao cemitério' + (a.zona === 'cemiterio' ? ' (se for flashback, ao exílio)' : '') + '.' : '');
 }
 
 export function moverCarta(m: Mesa, ator: Ator, uid: string, destino: Destino) {
   const a = exigirCarta(m.estado, uid);
-  if (a.ji !== ator.ji && a.zona !== 'campo' && a.zona !== 'pilha') {
-    throw new ErroJogo('Das cartas do oponente, você só pode mover as que estão no campo ou na pilha.');
+  const dono = m.estado.jogadores[a.inst.donoOriginal ?? a.ji];
+  const ehComandante = !!a.inst.carta && !a.inst.ficha && dono.comandantes.includes(a.inst.carta);
+  // do oponente: campo e pilha; e o comandante dele pode voltar à zona de comando vindo do cemitério ou do exílio
+  const comandanteVoltando = destino === 'comando' && ehComandante && (a.zona === 'cemiterio' || a.zona === 'exilio');
+  if (a.ji !== ator.ji && a.zona !== 'campo' && a.zona !== 'pilha' && !comandanteVoltando) {
+    throw new ErroJogo('Das cartas do oponente, você só pode mover as que estão no campo ou na pilha (e o comandante dele, do cemitério ou do exílio, para a zona de comando).');
   }
   if (a.zona === 'grimorio' && a.ji !== ator.ji) throw new ErroJogo('Essa carta está oculta para você.');
-  if (destino === 'comando' && (a.inst.ficha || !a.inst.carta || !m.estado.jogadores[a.ji].comandantes.includes(a.inst.carta))) {
-    throw new ErroJogo('Só o comandante vai para a zona de comando.');
-  }
+  if (destino === 'comando' && !ehComandante) throw new ErroJogo('Só o comandante vai para a zona de comando.');
   if (a.zona === destino) throw new ErroJogo('A carta já está nessa zona.');
   const texto = moverInterno(m, a, destino);
   registrar(m.estado, ator.autor, texto);
@@ -391,13 +428,16 @@ export function revelarCarta(m: Mesa, ator: Ator, uid: string, revelar: boolean)
 }
 
 // Passa uma permanente do campo de um jogador para o campo do outro (Donate, Control Magic...).
-// Marcadores, virada e anexos vão junto. Quando morrer, vai para o cemitério de quem a controla na mesa.
+// Marcadores, virada e anexos vão junto. Só o controle muda: se morrer ou for exilada, vai às zonas do dono.
 export function enviarParaMesa(m: Mesa, ator: Ator, uid: string, para: 'eu' | 'oponente') {
   const a = exigirNoCampo(m, uid);
   const destino = para === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji);
   if (a.ji === destino) throw new ErroJogo(`${nomeDe(m, a.inst)} já está na mesa de ${m.estado.jogadores[destino].nome}.`);
   m.estado.jogadores[a.ji].zonas.campo.splice(a.idx, 1);
   m.estado.jogadores[destino].zonas.campo.push(a.inst);
+  // muda só o CONTROLADOR: a carta lembra quem é o dono e volta às zonas dele quando sair do campo
+  const dono = a.inst.donoOriginal ?? a.ji;
+  if (destino === dono) delete a.inst.donoOriginal; else a.inst.donoOriginal = dono;
   registrar(m.estado, ator.autor, `${nomeDe(m, a.inst)} passou para a mesa de ${m.estado.jogadores[destino].nome}`);
   return `${nomeDe(m, a.inst)} está agora na mesa de ${m.estado.jogadores[destino].nome}.`;
 }
@@ -471,13 +511,14 @@ export function ajustarStatus(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', stat
 // e tira a mesma quantidade de vida (igual ao botão da mesa).
 export function danoComandante(m: Mesa, ator: Ator, comandanteUid: string, quem: 'eu' | 'oponente', quantidade: number) {
   const a = exigirCarta(m.estado, comandanteUid);
-  const dono = m.estado.jogadores[a.ji];
+  const donoIdx = a.inst.donoOriginal ?? a.ji; // comandante roubado continua sendo do dono original
+  const dono = m.estado.jogadores[donoIdx];
   if (a.inst.ficha || !a.inst.carta || !dono.comandantes.includes(a.inst.carta)) throw new ErroJogo('Esse uid não é de um comandante.');
   const alvoIdx = quem === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji);
-  if (alvoIdx === a.ji) throw new ErroJogo('O dano de comandante é contado em quem o recebe, vindo do comandante do outro jogador.');
+  if (alvoIdx === donoIdx) throw new ErroJogo('O dano de comandante é contado em quem o recebe, vindo do comandante do outro jogador.');
   const alvo = m.estado.jogadores[alvoIdx];
   const q = limitar(quantidade, 1, 999);
-  const k = `${a.ji}:${a.inst.carta}`;
+  const k = `${donoIdx}:${a.inst.carta}`;
   alvo.danoCmd[k] = (alvo.danoCmd[k] || 0) + q;
   alvo.vida -= q;
   registrar(m.estado, ator.autor, `${alvo.nome}: ${q} de dano de comandante de ${nomeDe(m, a.inst)}`);
@@ -512,7 +553,7 @@ export function criarFicha(m: Mesa, ator: Ator, nome: string, pt: string, cor: s
   if (dados) {
     ficha.tipo = dados.tipo; ficha.texto = dados.texto;
     // se o Scryfall só tinha uma ficha com outro P/R, a imagem dela mostraria o P/R errado: fica sem imagem
-    if (!pt || !dados.pt || pt === dados.pt) { ficha.img = dados.img; ficha.imgP = dados.imgP; ficha.link = dados.link; }
+    if (!pt || !dados.pt || pt === dados.pt) { ficha.img = dados.img; ficha.imgP = dados.imgP; ficha.link = dados.link; if (dados.verso) ficha.verso = dados.verso; }
   }
   const uids: string[] = [];
   for (let k = 0; k < qtd; k++) {
@@ -546,7 +587,8 @@ export function anexar(m: Mesa, ator: Ator, uid: string, alvo?: string) {
 export function transformar(m: Mesa, ator: Ator, uid: string) {
   const a = exigirNoCampo(m, uid);
   if (a.ji !== ator.ji) throw new ErroJogo('Você só transforma cartas suas.');
-  if (!a.inst.carta || !m.cartas[a.inst.carta]?.imgVerso) throw new ErroJogo(`${nomeDe(m, a.inst)} não é uma carta de duas faces.`);
+  const duas = a.inst.ficha ? !!a.inst.ficha.verso : !!(a.inst.carta && m.cartas[a.inst.carta]?.imgVerso);
+  if (!duas) throw new ErroJogo(`${nomeDe(m, a.inst)} não é uma carta de duas faces.`);
   a.inst.verso = !a.inst.verso;
   registrar(m.estado, ator.autor, `transformou ${nomeDe(m, a.inst)}`);
   return `${nomeDe(m, a.inst)} transformada (${a.inst.verso ? 'face de trás' : 'face da frente'}).`;
@@ -560,11 +602,28 @@ export function embaralharGrimorio(m: Mesa, ator: Ator) {
 
 export function mulligan(m: Mesa, ator: Ator) {
   const jog = m.estado.jogadores[ator.ji];
+  if (m.estado.decisaoMao?.[ator.ji] === 'ficou') throw new ErroJogo('Você já decidiu ficar com a sua mão: não dá mais para fazer mulligan.');
+  jog.mulligans = (jog.mulligans || 0) + 1;
   jog.zonas.grimorio.push(...jog.zonas.mao); jog.zonas.mao = [];
   embaralhar(jog.zonas.grimorio);
   const r = comprar(m, ator, 7);
-  registrar(m.estado, ator.autor, 'fez mulligan');
-  return { ...r, lembrete: 'No Commander o primeiro mulligan é grátis. Para cada mulligan além do primeiro, mande uma carta para o fundo com mover_carta (destino "fundo").' };
+  const fundo = Math.max(0, jog.mulligans - 1); // no Commander o primeiro mulligan é grátis
+  registrar(m.estado, ator.autor, `fez mulligan (${jog.mulligans}º)`);
+  return { ...r, mulligans: jog.mulligans, cartasParaOFundo: fundo,
+    lembrete: fundo ? `Mande ${fundo} carta(s) da mão para o fundo do grimório com mover_carta (destino "fundo"), depois chame ficar_com_a_mao.` : 'Primeiro mulligan é grátis: nenhuma carta vai para o fundo. Decida: mulligan de novo ou ficar_com_a_mao.' };
+}
+
+// Fecha a etapa de mulligan do jogador: ele mantém a mão atual.
+export function ficarComAMao(m: Mesa, ator: Ator) {
+  const e = m.estado, jog = e.jogadores[ator.ji];
+  if (e.decisaoMao) {
+    if (e.decisaoMao[ator.ji] === 'ficou') throw new ErroJogo('Você já decidiu ficar com a sua mão.');
+    e.decisaoMao[ator.ji] = 'ficou';
+  }
+  const fundo = Math.max(0, (jog.mulligans || 0) - 1);
+  registrar(e, ator.autor, `ficou com a mão${jog.mulligans ? ` (após ${jog.mulligans} mulligan(s))` : ''}`);
+  const faltam = (e.decisaoMao || []).map((d, i) => (d === 'pendente' ? e.jogadores[i].nome : '')).filter(Boolean);
+  return `Você ficou com a mão${fundo ? ` (confira que mandou ${fundo} carta(s) ao fundo)` : ''}.` + (faltam.length ? ` Ainda decidindo: ${faltam.join(', ')}.` : ' Todos decidiram: a partida pode começar.');
 }
 
 export function passarFase(m: Mesa, ator: Ator, para?: string) {
@@ -584,14 +643,77 @@ export function passarFase(m: Mesa, ator: Ator, para?: string) {
 }
 
 // Passa a vez para o próximo jogador (só quem está na vez pode passar)
+// Troca a vez de verdade: o próximo jogador começa o turno na etapa de desvirar.
+// `turno` conta os turnos de cada jogador (T1 de quem começa, T2 do outro, T3...).
+function trocarVez(estado: Estado, autor: string) {
+  estado.vez = (estado.vez + 1) % estado.jogadores.length;
+  estado.turno++;
+  estado.etapa = 'desvirar';
+  estado.prioridade = null;
+  registrar(estado, autor, 'passou a vez');
+}
+
 export function passarVez(m: Mesa, ator: Ator) {
   const { estado } = m;
   if (estado.vez !== ator.ji) throw new ErroJogo('Não é a sua vez, então você não pode passá-la.');
-  estado.vez = (estado.vez + 1) % estado.jogadores.length;
-  if (estado.vez === 0) estado.turno++;
-  delete estado.etapa;
-  registrar(estado, ator.autor, 'passou a vez');
-  return `Vez passada. Agora é a vez de ${estado.jogadores[estado.vez].nome} (turno ${estado.turno}).`;
+  if (estado.prioridade) throw new ErroJogo('A vez já foi passada e a pessoa está respondendo no fim do turno; aguarde ela terminar.');
+  trocarVez(estado, ator.autor);
+  return `Vez passada. Agora é a vez de ${estado.jogadores[estado.vez].nome} (turno ${estado.turno}, etapa de desvirar).`;
+}
+
+// A pessoa passou a vez, mas o turno só muda quando o oponente (o Claude) abre mão da prioridade no fim do turno.
+export function passarPrioridade(m: Mesa, ator: Ator) {
+  const { estado } = m;
+  const p = estado.prioridade;
+  if (!p) throw new ErroJogo('Ninguém está esperando a sua prioridade agora.');
+  if (p.para !== ator.ji) throw new ErroJogo('Quem precisa responder é o outro jogador.');
+  estado.vez = p.de; // garante que a troca parte de quem passou
+  trocarVez(estado, ator.autor);
+  return `Sem respostas: a vez passou. Agora é a vez de ${estado.jogadores[estado.vez].nome} (turno ${estado.turno}, etapa de desvirar).`;
+}
+
+// Tira da pilha a mágica (a do topo, se não disser qual): permanentes vão ao campo, o resto ao cemitério do dono.
+export function resolverPilha(m: Mesa, ator: Ator, uid?: string, destino?: 'campo' | 'cemiterio' | 'exilio' | 'mao') {
+  const pilha = m.estado.pilha ?? [];
+  if (!pilha.length) throw new ErroJogo('A pilha está vazia.');
+  const item = uid ? pilha.find(x => x.uid === uid) : pilha[pilha.length - 1];
+  if (!item) throw new ErroJogo(`A carta ${uid} não está na pilha.`);
+  const a = exigirCarta(m.estado, item.uid);
+  const tipo = cartaDe(m, a.inst)?.tipo || '';
+  const permanente = /creature|artifact|enchantment|land|planeswalker|battle/i.test(tipo) && !/instant|sorcery/i.test(tipo);
+  const dest = destino ?? (permanente ? 'campo' : 'cemiterio');
+  const texto = moverInterno(m, a, dest);
+  registrar(m.estado, ator.autor, `resolveu ${texto}`);
+  return `${texto}. Resolvida.` + (dest === 'campo' && /aura/i.test(tipo) ? ' É uma aura: use anexar para ligá-la ao alvo.' : '');
+}
+
+// Nota livre numa permanente (escolhas feitas ao entrar: "Mardu", "Elfo", "Nome escolhido: Sol Ring").
+export function anotar(m: Mesa, ator: Ator, uid: string, texto: string) {
+  const a = exigirNoCampo(m, uid);
+  const t = String(texto ?? '').trim().slice(0, 120);
+  if (t) a.inst.nota = t; else delete a.inst.nota;
+  registrar(m.estado, ator.autor, t ? `${nomeDe(m, a.inst)}: nota "${t}"` : `${nomeDe(m, a.inst)}: nota apagada`);
+  return t ? `Nota em ${nomeDe(m, a.inst)}: ${t}` : `Nota de ${nomeDe(m, a.inst)} apagada.`;
+}
+
+// P/R manual: `base` substitui o P/R impresso (fichas X/X, */*); `modificador` ("+2/+2") soma por cima, junto com
+// os marcadores +1/+1. Texto vazio apaga. O P/R que a mesa mostra é base + marcadores + modificador.
+export function definirPT(m: Mesa, ator: Ator, uid: string, base?: string, modificador?: string) {
+  const a = exigirNoCampo(m, uid);
+  if (base === undefined && modificador === undefined) throw new ErroJogo('Informe base e/ou modificador.');
+  if (base !== undefined) {
+    const b = String(base).replace(/\s/g, '').slice(0, 10);
+    if (b && !/^[^/]+\/[^/]+$/.test(b)) throw new ErroJogo('base deve ter o formato "3/3" (ou "*/*").');
+    if (b) a.inst.ptBase = b; else delete a.inst.ptBase;
+  }
+  if (modificador !== undefined) {
+    const md = String(modificador).replace(/\s/g, '');
+    if (md && !parPR(md)) throw new ErroJogo('modificador deve ter o formato "+2/+2" ou "-1/-1".');
+    if (md) a.inst.ptMod = md; else delete a.inst.ptMod;
+  }
+  const pt = ptEfetivo(m, a.inst);
+  registrar(m.estado, ator.autor, `${nomeDe(m, a.inst)}: P/R ${pt || 'sem valor'}`);
+  return `${nomeDe(m, a.inst)} agora está com P/R ${pt || '(sem valor)'}.`;
 }
 
 export function mensagem(m: Mesa, ator: Ator, texto: string) {
@@ -628,6 +750,7 @@ export function validarEstado(e: unknown): string {
   }
   if (x.pilha !== undefined && !Array.isArray(x.pilha)) return 'pilha inválida';
   if (x.mensagens !== undefined && !Array.isArray(x.mensagens)) return 'mensagens inválidas';
+  if (x.decisaoMao !== undefined && !Array.isArray(x.decisaoMao)) return 'decisaoMao inválida';
   return '';
 }
 
