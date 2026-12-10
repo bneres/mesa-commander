@@ -804,6 +804,25 @@ function htmlJogador(ji) {
     : !jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
 }
 
+// Detalhe de uma carta que está na pilha: imagem grande, texto, alvo e os destinos para resolver
+function modalCartaPilha(uid) {
+  const p = (estado.pilha || []).find(x => x.uid === uid); if (!p) return fecharModal();
+  const c = cartaDe(p), dono = J(p.dono);
+  const imagem = p.ficha ? htmlCarta(p.dono, { ...p, virada: false, cont: {} }, { estatica: true, grande: true })
+    : c?.img ? `<img src="${esc(p.verso && c.imgVerso ? c.imgVerso : c.img)}" alt="${esc(c.nome)}">` : htmlCarta(p.dono, { ...p, virada: false, cont: {} }, { estatica: true });
+  const info = p.ficha ? `<div><b>${esc(p.ficha.tipo || 'Ficha')}</b>${p.ficha.pt ? ' · ' + esc(p.ficha.pt) : ''}</div>${p.ficha.texto ? `<div class="oracle">${esc(p.ficha.texto)}</div>` : ''}`
+    : c ? `<div><b>${esc(c.tipo)}</b>${c.pt ? ` · ${esc(c.pt)}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : '';
+  const botoes = [['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio'], ['mao', 'Mão']];
+  abrirModal(`<h3><span>${esc(nomeDe(p))}${c?.custo ? ` <span class="sutil">${esc(c.custo)}</span>` : ''}</span>${btFechar}</h3>
+    <div class="det"><div>${imagem}</div>
+      <div style="display:grid;gap:12px;align-content:start">
+        <div class="sutil">Na pilha · de ${esc(dono?.nome || '')}${p.alvo ? ` · alvo: ${esc(p.alvo)}` : ''}</div>
+        ${info}
+        <div class="grupo"><span class="t">Resolver: levar para</span><div class="acoes">${botoes.map(([d, r]) => `<button data-a="resolverPilha" data-u="${esc(p.uid)}" data-d="${d}">${r}</button>`).join('')}</div></div>
+        ${(c?.link || '').startsWith('https://') ? `<a href="${esc(c.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
+      </div></div>`);
+}
+
 // A pilha: mágicas e habilidades esperando para resolver (o Claude coloca as dele pelo conector)
 function htmlPilhaJogo() {
   const itens = estado.pilha || [];
@@ -812,7 +831,7 @@ function htmlPilhaJogo() {
   return `<section class="painel-ia pilha-jogo" aria-label="Pilha">
     <div class="cab"><b>Pilha</b><span class="sutil">A mais recente está à direita. Para resolver, leve a carta ao destino.</span></div>
     <div class="cartas">${itens.map(p => `<div class="item-pilha">
-      <div style="width:var(--cw)">${htmlCarta(p.dono, p, { estatica: true })}</div>
+      <div style="width:var(--cw);cursor:pointer" data-a="verPilha" data-u="${esc(p.uid)}" title="Ver a carta">${htmlCarta(p.dono, p, { estatica: true })}</div>
       <span class="sutil">${esc(nomeDe(p))} · ${esc(J(p.dono)?.nome || '')}${p.alvo ? ' → ' + esc(p.alvo) : ''}</span>
       <div class="acoes">${botoes.map(([d, r]) => `<button class="min" data-a="resolverPilha" data-u="${esc(p.uid)}" data-d="${d}">${r}</button>`).join('')}</div>
     </div>`).join('')}</div></section>`;
@@ -1847,7 +1866,8 @@ const acoes = {
   },
   pararIA: () => pararIA(),
   // Pilha e etapas do turno
-  resolverPilha: d => { const dono = (estado.pilha || []).find(x => x.uid === d.u)?.dono; if (dono !== undefined) agir(() => mover(dono, d.u, d.d, { daPilha: true })); },
+  verPilha: d => modalCartaPilha(d.u),
+  resolverPilha: d => { fecharModal(); const dono = (estado.pilha || []).find(x => x.uid === d.u)?.dono; if (dono !== undefined) agir(() => mover(dono, d.u, d.d, { daPilha: true })); },
   fase: () => {
     const prox = ETAPAS[Math.min(ETAPAS.length - 1, ETAPAS.findIndex(e => e[0] === estado.etapa) + 1)];
     agir(() => { estado.etapa = prox[0]; }, `Etapa: ${prox[1]}`);
