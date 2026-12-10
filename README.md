@@ -11,6 +11,8 @@ Cada jogador cola a lista do deck (pré-construído ou próprio). As cartas vêm
 
 Precisa de internet para buscar as cartas e imagens no Scryfall.
 
+**Quer jogar contra o Claude com a sua própria partida?** Veja o passo a passo para qualquer pessoa: [GUIA-JOGAR-ONLINE.md](GUIA-JOGAR-ONLINE.md).
+
 **Importação de decks.** Cole a lista como vem do Moxfield, Archidekt ou Arena, sem editar nada: cartas de dois nomes (virar, aventura, *prepare*, divididas, Universes Beyond), `(SET) número`, `*F*` de foil e `SB:`/`MB:` são entendidos. A busca vai em lotes (impressão exata quando a lista traz o set e o número), e o que não for achado tenta de novo pelo nome inteiro, pela face da frente e pelo nome "de sabor". Fichas e emblemas que vierem na lista ficam de fora do baralho.
 
 **Fichas.** "Criar ficha" busca a ficha real no Scryfall na hora, durante a partida (Tesouro, Comida, Pista, Soldado 1/1…), com imagem, tipo e texto, sem precisar importar nada antes. Sem internet, a mesa cria uma ficha simples. Fichas que ficaram sem imagem (por exemplo, criadas pelo Claude quando o servidor não achou a ficha) são completadas pela própria mesa.
