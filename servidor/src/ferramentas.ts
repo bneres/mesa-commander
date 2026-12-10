@@ -8,19 +8,19 @@ import { z } from 'zod';
 import * as L from './logica';
 import { ErroJogo } from './logica';
 import { buscarFicha } from './scryfall';
-import type { Cartas, Estado, Mesa, Ator } from './tipos';
+import type { Cartas, Estado, Ficha, Mesa, Ator } from './tipos';
 
 // O que as ferramentas precisam do Durable Object.
 export interface ApiPartida {
   // Lê o estado atual (null se a mesa ainda não criou a partida).
   ler(): Promise<{ estado: Estado | null; cartas: Cartas; revisao: number }>;
   // Aplica uma jogada numa cópia do estado. Se fn lançar erro, nada é gravado.
-  mutar<T>(fn: (m: Mesa) => T): Promise<T>;
+  mutar<T>(fn: (m: Mesa, revisao: number) => T): Promise<T>;
 }
 
 const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) contra uma pessoa, numa mesa virtual. Você controla o jogador marcado como Claude; a pessoa mexe nas próprias cartas na mesa dela, e vocês conversam pelo chat.
 
-Como funciona: comece sempre com ver_mesa (e ver_minha_mao para ler o texto das suas cartas). A mesa NÃO aplica regras nem controla mana: você segue as regras oficiais, paga os custos virando terrenos com "virar" e acompanha a mana que tem. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Refira-se às cartas sempre pelo uid.
+Como funciona: comece sempre com ver_mesa (e ver_minha_mao para ler o texto das suas cartas). A mesa NÃO aplica regras nem controla mana: você segue as regras oficiais, paga os custos virando terrenos com "virar" e acompanha a mana que tem. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Para gastar menos: cada jogada já devolve um resumo da mesa em [mesa], então use ver_mesa só no começo e quando a pessoa puder ter mexido (passe desde=revisão, e se nada mudou a resposta é curta); junte várias jogadas seguidas numa chamada de executar_acoes. Refira-se às cartas sempre pelo uid.
 
 Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Revelar da mão: revelar_carta. Passar permanente a outro jogador: enviar_para_mesa. Radiação, Anel, bênção da cidade e monarca: status. Equipar e auras: anexar (a mesa mostra a carta junto da outra). Fichas: criar_ficha com o nome oficial em inglês (Treasure, Food, Clue, Soldier...): a ficha real é buscada no Scryfall e aparece na mesa com tipo, texto e imagem. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
 
@@ -62,17 +62,22 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   }
 
   // Jogada que muda a mesa: confere que a partida existe e começou, e usa o jogador da IA.
+  // O resultado leva junto um resumo da mesa (vida, mãos, pilha, revisão) para evitar chamar ver_mesa a cada passo.
+  const comResumo = (r: unknown, resumo: string): unknown =>
+    typeof r === 'string' ? `${r}\n[mesa] ${resumo}`
+      : r && typeof r === 'object' && !Array.isArray(r) ? { ...r, mesa: resumo } : { resultado: r, mesa: resumo };
   const jogada = <T>(fn: (m: Mesa, ator: Ator) => T, opc: { exigeJogo?: boolean } = {}) =>
-    api.mutar((m) => {
+    api.mutar((m, revisao) => {
       if (opc.exigeJogo !== false) L.exigirPartidaEmJogo(m.estado);
-      return fn(m, L.criarAtor(m.estado));
+      const ator = L.criarAtor(m.estado);
+      return comResumo(fn(m, ator), L.resumoMesa(m, ator.ji, revisao));
     });
 
   // Leitura: mesma checagem, sem gravar nada.
-  async function leitura<T>(fn: (m: Mesa, ji: number) => T): Promise<T> {
-    const { estado, cartas } = await api.ler();
+  async function leitura<T>(fn: (m: Mesa, ji: number, revisao: number) => T): Promise<T> {
+    const { estado, cartas, revisao } = await api.ler();
     if (!estado) throw new ErroJogo('A partida ainda não foi criada na mesa. Peça para a pessoa tocar em "Criar partida online" na Mesa Commander.');
-    return fn({ estado, cartas }, L.indiceDaIA(estado));
+    return fn({ estado, cartas }, L.indiceDaIA(estado), revisao);
   }
 
   const uid = z.string().min(1).describe('uid da carta, como aparece em ver_mesa');
@@ -81,9 +86,13 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   /* ----- Leitura ----- */
   ferramenta('ver_mesa', 'Ver a mesa',
     'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez, a etapa do turno e os últimos eventos. Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
-    { com_texto: z.boolean().optional().describe('true para incluir o texto das cartas (gasta mais). Por padrão vem só nome, custo, tipo e força/resistência.') },
+    {
+      com_texto: z.boolean().optional().describe('true para incluir o texto das cartas (gasta mais). Por padrão vem só nome, custo, tipo e força/resistência.'),
+      desde: z.number().int().optional().describe('Número da última revisão que você viu (vem em "revisão" no [mesa] de cada jogada e em ver_mesa). Se nada mudou desde então, a resposta é curtíssima.')
+    },
     { leitura: true },
-    ({ com_texto }) => leitura((m, ji) => L.visaoParaIA(m, ji, !!com_texto)));
+    ({ com_texto, desde }) => leitura((m, ji, revisao) =>
+      desde === revisao ? { igual: true, revisao, aviso: 'Nada mudou na mesa desde essa revisão.' } : { revisao, ...L.visaoParaIA(m, ji, !!com_texto) }));
 
   ferramenta('ver_minha_mao', 'Ver a minha mão',
     'Mostra as cartas da sua mão com custo, tipo, força/resistência e o texto completo de cada uma. O oponente não vê a sua mão.',
@@ -115,7 +124,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ quantidade, efeito }) => jogada((m, a) => L.comprar(m, a, quantidade ?? 1, efeito ?? false)));
 
   ferramenta('revelar_ate', 'Revelar o grimório até achar um tipo',
-    'Para efeitos "revele cartas do topo do seu grimório até revelar X" (Jhoira, Nissa, Jace −3, Borg Queen...). Revela de cima para baixo até achar `quantidade` cartas do tipo pedido, sem passar pela sua mão (não use comprar para isso). Com destino_achadas/destino_resto as cartas já são levadas aonde o efeito manda (resto no fundo vai em ordem aleatória); sem eles, ficam no topo e você as move com mover_carta. As cartas reveladas entram no histórico.',
+    '"Revele até revelar X" (Jhoira, Nissa, Jace −3...): revela do topo do grimório até achar `quantidade` do tipo, sem passar pela mão (não use comprar). destino_achadas/destino_resto já movem as cartas (resto no fundo: ordem aleatória); sem eles ficam no topo.',
     {
       tipo: z.string().min(1).max(30).describe('Tipo na linha de tipo da carta: "Creature", "Land", "Artifact", "Legendary"... ou "nonland" / "não terreno" (negação). Português também vale.'),
       quantidade: z.number().int().min(1).max(10).default(1).describe('Quantas cartas do tipo procurar (padrão 1).'),
@@ -125,7 +134,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ tipo, quantidade, destino_achadas, destino_resto }) => jogada((m, a) => L.revelarAte(m, a, tipo, quantidade ?? 1, destino_achadas, destino_resto)));
 
   ferramenta('jogar_carta', 'Jogar uma carta',
-    'Joga uma carta da sua mão, do comandante (zona de comando), do seu cemitério (flashback, retrace...) ou do seu exílio (foretell, "pode jogar do exílio"...) para o campo de batalha, para a pilha (mágicas que esperam resposta, com alvo opcional) ou direto para o cemitério. Cartas de outras zonas: mover_carta. Lembre de pagar o custo virando seus terrenos.',
+    'Joga uma carta da mão, do comando, do seu cemitério (flashback) ou do exílio (foretell...) para o campo, a pilha (com alvo opcional) ou o cemitério. Outras zonas: mover_carta. Pague o custo virando terrenos.',
     {
       uid,
       destino: z.enum(['campo', 'pilha', 'cemiterio']).describe('campo: permanentes; pilha: mágicas que esperam resolver; cemiterio: mágica já resolvida ou descarte.'),
@@ -134,7 +143,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ uid, destino, alvo }) => jogada((m, a) => L.jogarCarta(m, a, uid, destino, alvo)));
 
   ferramenta('mover_carta', 'Mover uma carta entre zonas',
-    'Move uma carta pelo uid. Suas cartas: de qualquer zona para qualquer destino (comando só para o seu comandante). Cartas do oponente: só as que estão no campo ou na pilha (destruir, exilar, devolver, anular); vão para as zonas do dono. "topo" e "fundo" são o topo e o fundo do grimório do dono.',
+    'Move uma carta pelo uid. Suas: de qualquer zona a qualquer destino (comando só para o comandante). Do oponente: só campo ou pilha; vão às zonas do dono. "topo"/"fundo" = grimório do dono.',
     { uid, destino: z.enum(['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando', 'pilha']) }, {},
     ({ uid, destino }) => jogada((m, a) => L.moverCarta(m, a, uid, destino)));
 
@@ -159,7 +168,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ jogador, delta }) => jogada((m, a) => L.ajustarVeneno(m, a, jogador, delta)));
 
   ferramenta('status', 'Radiação, Anel, bênção da cidade e monarca',
-    'Controla os status de jogo: "radiacao" (delta, marcadores de radiação), "anel" (delta, vezes que o Anel tentou o jogador; vai de 0 a 4), "bencao_cidade" (ativo true/false) e "monarca" (ativo true/false; só um jogador é monarca). A mesa não aplica os efeitos (comprar, perder vida, descartar...): faça-os com as outras ferramentas.',
+    '"radiacao" e "anel" (tentações, 0 a 4) usam delta; "bencao_cidade" e "monarca" (só um) usam ativo true/false. A mesa só registra: aplique os efeitos com as outras ferramentas.',
     {
       jogador: quem, status: z.enum(L.STATUS),
       delta: z.number().int().optional().describe('Para radiacao e anel: quanto somar (negativo tira).'),
@@ -168,7 +177,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ jogador, status, delta, ativo }) => jogada((m, a) => L.ajustarStatus(m, a, jogador, status, delta, ativo)));
 
   ferramenta('dano_comandante', 'Registrar dano de comandante',
-    'Registra dano de combate causado por um comandante: soma no dano de comandante de quem recebe (21 do mesmo comandante é derrota) e tira a mesma quantidade de vida. Não use ajustar_vida para esse mesmo dano.',
+    'Dano de combate de comandante: soma no dano de comandante de quem recebe (21 é derrota) e tira a mesma vida. Não repita com ajustar_vida.',
     { comandante_uid: uid.describe('uid do comandante que causou o dano'), quem_recebe: quem, quantidade: z.number().int().min(1).max(999) }, {},
     ({ comandante_uid, quem_recebe, quantidade }) => jogada((m, a) => L.danoComandante(m, a, comandante_uid, quem_recebe, quantidade)));
 
@@ -178,7 +187,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     ({ uid, tipo, delta }) => jogada((m, a) => L.marcadores(m, a, uid, tipo, delta)));
 
   ferramenta('criar_ficha', 'Criar fichas',
-    'Cria fichas no seu campo de batalha. Use o nome oficial da ficha em inglês ("Treasure", "Food", "Clue", "Blood", "Soldier", "Zombie"...): o servidor busca a ficha real no Scryfall e ela fica com tipo, texto e imagem, para você e a pessoa saberem o que é. Informe poder_resistencia e cor só para fichas de criatura que variam (ex.: Soldier 1/1 branca). Se o Scryfall não tiver a ficha, ela é criada só com os dados informados.',
+    'Cria fichas no seu campo. Use o nome oficial em inglês ("Treasure", "Food", "Soldier"...): a ficha real é buscada no Scryfall (tipo, texto, imagem). poder_resistencia e cor só para criaturas que variam.',
     {
       nome: z.string().min(1).max(40).describe('Nome oficial da ficha, ex.: "Treasure", "Food", "Clue", "Soldier", "Goblin".'),
       poder_resistencia: z.string().max(10).default('').describe('Ex.: "1/1". Vazio se a ficha não for criatura (ou para aceitar a versão padrão).'),
@@ -192,17 +201,17 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     });
 
   ferramenta('revelar_carta', 'Revelar carta da mão',
-    'Mostra ao oponente uma carta da sua mão (efeitos de "revele", ou para provar o que você tem). revelar=false esconde de novo. A carta volta a ser oculta quando muda de zona.',
+    'Mostra ao oponente uma carta da sua mão (revelar=false esconde). Volta a ser oculta ao mudar de zona.',
     { uid, revelar: z.boolean().default(true) }, {},
     ({ uid, revelar }) => jogada((m, a) => L.revelarCarta(m, a, uid, revelar ?? true)));
 
   ferramenta('enviar_para_mesa', 'Passar permanente para a mesa de outro jogador',
-    'Passa uma permanente do campo para a mesa do oponente (para="oponente": Donate, dar uma ficha...) ou para a sua (para="eu": roubar com Control Magic). Marcadores, virada e anexos vão junto.',
+    'Passa uma permanente do campo para a mesa do oponente (Donate) ou para a sua (Control Magic). Marcadores e anexos vão junto.',
     { uid, para: z.enum(['eu', 'oponente']) }, {},
     ({ uid, para }) => jogada((m, a) => L.enviarParaMesa(m, a, uid, para)));
 
   ferramenta('anexar', 'Anexar equipamento ou aura',
-    'Anexa uma permanente sua no campo (equipamento, aura...) a outra permanente do campo, sua ou do oponente, para pagar o equipar ou conjurar uma aura. Sem alvo_uid, desanexa. A mesa mostra a carta anexada junto da outra; ao sair do campo, a anexação se desfaz (e uma aura sem alvo você leva ao cemitério).',
+    'Anexa uma permanente sua (equipamento, aura) a outra do campo, sua ou do oponente. Sem alvo_uid, desanexa. A anexação se desfaz quando uma das duas sai do campo.',
     { uid, alvo_uid: z.string().min(1).optional().describe('uid da permanente que recebe o anexo. Omita para desanexar.') }, {},
     ({ uid, alvo_uid }) => jogada((m, a) => L.anexar(m, a, uid, alvo_uid)));
 
@@ -236,6 +245,59 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     'Escreve um texto curto (até 500 caracteres) no painel da mesa, que a pessoa lê na hora: o que você vai fazer, uma pergunta de bloqueio, um comentário. Não substitui a conversa no chat.',
     { texto: z.string().min(1).max(500) }, {},
     ({ texto }) => jogada((m, a) => L.mensagem(m, a, texto), { exigeJogo: false }));
+
+  /* ----- Várias jogadas de uma vez ----- */
+  // Cada ação usa os mesmos parâmetros da ferramenta de mesmo nome. Tudo ou nada: se uma falhar, nenhuma é aplicada.
+  const pt = (s?: string) => (s ?? '').replace(/\s/g, '');
+  const ACOES: Record<string, { forma: z.ZodTypeAny; roda: (m: Mesa, a: Ator, x: any, ficha?: Ficha | null) => unknown }> = {
+    comprar: { forma: z.object({ quantidade: z.number().int().min(1).max(20).optional(), efeito: z.boolean().optional() }), roda: (m, a, x) => L.comprar(m, a, x.quantidade ?? 1, x.efeito ?? false) },
+    jogar_carta: { forma: z.object({ uid, destino: z.enum(['campo', 'pilha', 'cemiterio']), alvo: z.string().optional() }), roda: (m, a, x) => L.jogarCarta(m, a, x.uid, x.destino, x.alvo) },
+    mover_carta: { forma: z.object({ uid, destino: z.enum(['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando', 'pilha']) }), roda: (m, a, x) => L.moverCarta(m, a, x.uid, x.destino) },
+    virar: { forma: z.object({ uids: z.array(uid).min(1).max(30) }), roda: (m, a, x) => L.virar(m, a, x.uids, true) },
+    desvirar: { forma: z.object({ uids: z.array(uid).max(30).optional() }), roda: (m, a, x) => (x.uids?.length ? L.virar(m, a, x.uids, false) : L.desvirarTudo(m, a)) },
+    ajustar_vida: { forma: z.object({ jogador: quem, delta: z.number().int(), motivo: z.string().max(120).optional() }), roda: (m, a, x) => L.ajustarVida(m, a, x.jogador, x.delta, x.motivo) },
+    ajustar_veneno: { forma: z.object({ jogador: quem, delta: z.number().int() }), roda: (m, a, x) => L.ajustarVeneno(m, a, x.jogador, x.delta) },
+    dano_comandante: { forma: z.object({ comandante_uid: uid, quem_recebe: quem, quantidade: z.number().int().min(1).max(999) }), roda: (m, a, x) => L.danoComandante(m, a, x.comandante_uid, x.quem_recebe, x.quantidade) },
+    marcadores: { forma: z.object({ uid, tipo: z.string().min(1).max(20), delta: z.number().int() }), roda: (m, a, x) => L.marcadores(m, a, x.uid, x.tipo, x.delta) },
+    criar_ficha: { forma: z.object({ nome: z.string().min(1).max(40), poder_resistencia: z.string().max(10).optional(), cor: z.enum(['W', 'U', 'B', 'R', 'G', 'M', 'C']).optional(), quantidade: z.number().int().min(1).max(50).optional() }),
+      roda: (m, a, x, ficha) => L.criarFicha(m, a, x.nome, pt(x.poder_resistencia), x.cor ?? '', x.quantidade ?? 1, ficha) },
+    anexar: { forma: z.object({ uid, alvo_uid: z.string().min(1).optional() }), roda: (m, a, x) => L.anexar(m, a, x.uid, x.alvo_uid) },
+    transformar: { forma: z.object({ uid }), roda: (m, a, x) => L.transformar(m, a, x.uid) },
+    enviar_para_mesa: { forma: z.object({ uid, para: z.enum(['eu', 'oponente']) }), roda: (m, a, x) => L.enviarParaMesa(m, a, x.uid, x.para) },
+    revelar_carta: { forma: z.object({ uid, revelar: z.boolean().optional() }), roda: (m, a, x) => L.revelarCarta(m, a, x.uid, x.revelar ?? true) },
+    revelar_ate: { forma: z.object({ tipo: z.string().min(1).max(30), quantidade: z.number().int().min(1).max(10).optional(), destino_achadas: z.enum(['mao', 'campo', 'cemiterio', 'exilio', 'topo', 'fundo']).optional(), destino_resto: z.enum(['fundo', 'cemiterio', 'exilio', 'mao']).optional() }),
+      roda: (m, a, x) => L.revelarAte(m, a, x.tipo, x.quantidade ?? 1, x.destino_achadas, x.destino_resto) },
+    status: { forma: z.object({ jogador: quem, status: z.enum(L.STATUS), delta: z.number().int().optional(), ativo: z.boolean().optional() }), roda: (m, a, x) => L.ajustarStatus(m, a, x.jogador, x.status, x.delta, x.ativo) },
+    embaralhar: { forma: z.object({}), roda: (m, a) => L.embaralharGrimorio(m, a) },
+    passar_fase: { forma: z.object({ para: z.enum(['desvirar', 'manutencao', 'compra', 'principal1', 'combate', 'principal2', 'fim']).optional() }), roda: (m, a, x) => L.passarFase(m, a, x.para) },
+    mensagem: { forma: z.object({ texto: z.string().min(1).max(500) }), roda: (m, a, x) => L.mensagem(m, a, x.texto) }
+  };
+
+  ferramenta('executar_acoes', 'Várias jogadas de uma vez',
+    'Executa uma lista de jogadas em sequência, numa só chamada (muito mais barato que uma chamada por jogada). Cada item é {"ferramenta": "<nome>", ...parâmetros dessa ferramenta}. Ferramentas aceitas: ' + Object.keys(ACOES).join(', ') + '. Ex.: [{"ferramenta":"virar","uids":["a1","b2"]},{"ferramenta":"jogar_carta","uid":"c3","destino":"campo"}]. Tudo ou nada: se uma falhar, nenhuma é aplicada e a resposta diz qual foi. Não precisa de ver_mesa no meio: o resultado traz o resumo da mesa. Leituras (ver_mesa, buscar_no_grimorio...) e passar_vez ficam de fora.',
+    { acoes: z.array(z.object({ ferramenta: z.enum(Object.keys(ACOES) as [string, ...string[]]) }).passthrough()).min(1).max(30) }, {},
+    async ({ acoes }) => {
+      const prontas = acoes.map((item, i) => {
+        const { ferramenta: nome, ...resto } = item as { ferramenta: string } & Record<string, unknown>;
+        const r = ACOES[nome].forma.safeParse(resto);
+        if (!r.success) throw new ErroJogo(`Ação ${i + 1} (${nome}): parâmetros inválidos — ${r.error.issues.map(p => `${p.path.join('.') || 'item'}: ${p.message}`).join('; ')}. Nada foi aplicado.`);
+        return { nome, x: r.data as any };
+      });
+      // fichas: a busca no Scryfall é assíncrona, então acontece antes de aplicar as jogadas
+      const fichas = await Promise.all(prontas.map(p => p.nome === 'criar_ficha' ? buscarFicha(p.x.nome, pt(p.x.poder_resistencia), p.x.cor ?? '') : null));
+      return api.mutar((m, revisao) => {
+        if (prontas.some(p => p.nome !== 'mensagem')) L.exigirPartidaEmJogo(m.estado);
+        const ator = L.criarAtor(m.estado);
+        const resultados = prontas.map((p, i) => {
+          try { return ACOES[p.nome].roda(m, ator, p.x, fichas[i]); }
+          catch (e) {
+            if (e instanceof ErroJogo) throw new ErroJogo(`Ação ${i + 1} (${p.nome}) falhou: ${e.message} Nada foi aplicado.`);
+            throw e;
+          }
+        });
+        return { resultados, mesa: L.resumoMesa(m, ator.ji, revisao) };
+      });
+    });
 
   return servidor;
 }

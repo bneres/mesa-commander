@@ -75,6 +75,15 @@ export function indiceDaIA(estado: Estado): number {
 }
 export const oponenteDe = (estado: Estado, ji: number) => (ji + 1) % estado.jogadores.length;
 
+// Uma linha com o essencial da mesa, que acompanha o resultado de cada jogada
+// (assim o Claude não precisa chamar ver_mesa a cada passo). `revisao` serve de `desde` em ver_mesa.
+export function resumoMesa(m: Mesa, ji: number, revisao: number): string {
+  const e = m.estado, eu = e.jogadores[ji], op = e.jogadores[oponenteDe(e, ji)];
+  const pilha = (e.pilha ?? []).map(p => nomeDe(m, p));
+  return `T${e.turno} · vez de ${e.jogadores[e.vez]?.nome}${e.etapa ? ' · ' + nomeEtapa(e.etapa) : ''} · vida ${eu.nome} ${eu.vida} / ${op.nome} ${op.vida}`
+    + ` · sua mão ${eu.zonas.mao.length} · mão do oponente ${op.maoOculta ? op.maoQtd : op.zonas.mao.length} · pilha ${pilha.length ? pilha.join(', ') : 'vazia'} · revisão ${revisao}`;
+}
+
 export function criarAtor(estado: Estado): Ator {
   const ji = indiceDaIA(estado);
   return { ji, autor: `${estado.jogadores[ji].nome} (conector)` };

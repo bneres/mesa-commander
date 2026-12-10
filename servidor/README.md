@@ -8,6 +8,10 @@ Ele roda na **Cloudflare, no plano grátis**: um Worker (TypeScript) com um Dura
 Mesa (navegador) ──PUT/GET/eventos──►  Worker + Durable Object  ◄──MCP (/mcp/<segredo>)──  claude.ai
 ```
 
+## Menos chamadas, menos tokens
+
+Cada jogada devolve uma linha `[mesa]` (vida, mãos, pilha e revisão), então o Claude quase não precisa chamar `ver_mesa`; `ver_mesa` aceita `desde=<revisão>` e, se nada mudou, responde com poucas palavras; e `executar_acoes` junta várias jogadas numa requisição só.
+
 ## Passo a passo
 
 ### 1. Criar a conta na Cloudflare
@@ -88,6 +92,7 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `marcadores` | Marcadores em uma carta (+1/+1, Lealdade, Carga…). |
 | `criar_ficha` | Cria fichas pelo nome oficial em inglês (`Treasure`, `Food`, `Clue`, `Soldier`…; nomes comuns em português também servem). O servidor busca a ficha real no Scryfall e ela fica com tipo, texto e imagem, que aparecem na mesa e em `ver_mesa`/`ler_carta`. Se o Scryfall não responder ou não tiver a ficha, ela é criada só com nome, P/R e cor, e a resposta avisa. |
 | `status` | Radiação e tentações do Anel (`delta`), bênção da cidade e monarca (`ativo`). `ver_mesa` mostra `radiacao`, `tentacoesDoAnel`, `bencaoDaCidade` e `monarca`. A mesa só registra: os efeitos são feitos com as outras ferramentas. |
+| `executar_acoes` | Várias jogadas numa chamada só (`{"ferramenta": "virar", "uids": [...]}`, ...), tudo ou nada. Poupa requisições do Claude. |
 | `revelar_ate` | "Revele até achar X" (Jhoira, Nissa, Jace −3...): revela o grimório de cima para baixo até achar `quantidade` cartas do `tipo` (`Creature`, `Land`, `nonland`...), sem passar pela mão. `destino_achadas` e `destino_resto` já levam as cartas aonde o efeito manda. |
 | `revelar_carta` | Mostra ao oponente uma carta da sua mão (`revelar: false` esconde). `ver_mesa` mostra `maoRevelada` do oponente. |
 | `enviar_para_mesa` | Passa uma permanente do campo para a mesa do oponente (`para: "oponente"`) ou para a sua (`"eu"`), com marcadores e anexos. |
@@ -118,7 +123,7 @@ Cada jogada do Claude e cada gravação da mesa é uma requisição. A mesa mant
 ## Testes
 
 ```bash
-npm test             # 109 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
+npm test             # 113 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
 npm run test:dev     # ponta a ponta contra um "wrangler dev" de verdade + testes do JavaScript da mesa (leitura de lista, importação, fichas) com um Scryfall simulado
 npm run tipos        # confere os tipos (TypeScript)
 ```

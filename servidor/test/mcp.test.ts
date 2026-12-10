@@ -24,7 +24,7 @@ describe('protocolo MCP', () => {
     const { tools } = await cliente.listTools();
     const lista = tools.map(t => t.name);
     for (const esperada of ['ver_mesa', 'ver_minha_mao', 'comprar', 'jogar_carta', 'mover_carta', 'virar', 'desvirar', 'ajustar_vida',
-      'dano_comandante', 'marcadores', 'criar_ficha', 'anexar', 'revelar_carta', 'revelar_ate', 'enviar_para_mesa', 'status', 'embaralhar', 'passar_fase', 'passar_vez', 'mensagem']) {
+      'dano_comandante', 'marcadores', 'criar_ficha', 'anexar', 'revelar_carta', 'revelar_ate', 'executar_acoes', 'enviar_para_mesa', 'status', 'embaralhar', 'passar_fase', 'passar_vez', 'mensagem']) {
       expect(lista, esperada).toContain(esperada);
     }
     // descricoes em portugues e consultas marcadas como somente leitura
@@ -269,4 +269,67 @@ describe('historico e atomicidade', () => {
     expect((await estadoAtual(a.segredo)).estado.jogadores[0].vida).toBe(30);
     expect((await estadoAtual(b.segredo)).estado.jogadores[0].vida).toBe(40);
   });
+describe('menos chamadas: resumo, ver_mesa desde e executar_acoes', () => {
+  it('toda jogada devolve o resumo da mesa com a revisao', async () => {
+    const { segredo, cliente } = await novaPartida('resumo');
+    const r = await chamar(cliente, 'ajustar_vida', { jogador: 'oponente', delta: -3 });
+    const rev = (await estadoAtual(segredo)).revisao;
+    expect(r.texto).toContain('[mesa]');
+    expect(r.texto).toContain('vida Claude 40 / Bielan 37');
+    expect(r.texto).toContain(`revisão ${rev}`);
+  });
+
+  it('ver_mesa com desde responde curto se nada mudou e completo se mudou', async () => {
+    const { segredo, cliente } = await novaPartida('desde');
+    const cheia = await chamar(cliente, 'ver_mesa', {});
+    const rev = cheia.json.revisao as number;
+    expect(cheia.json.voce.mao.length).toBeGreaterThan(0);
+    const igual = await chamar(cliente, 'ver_mesa', { desde: rev });
+    expect(igual.json).toMatchObject({ igual: true, revisao: rev });
+    expect(igual.texto.length).toBeLessThan(200);
+    await chamar(cliente, 'ajustar_vida', { jogador: 'eu', delta: -1 });
+    const nova = await chamar(cliente, 'ver_mesa', { desde: rev });
+    expect(nova.json.igual).toBeUndefined();
+    expect(nova.json.revisao).toBe((await estadoAtual(segredo)).revisao);
+  });
+
+  it('executar_acoes faz varias jogadas em uma chamada so (e uma unica revisao)', async () => {
+    const { segredo, cliente } = await novaPartida('lote');
+    const antes = (await estadoAtual(segredo)).revisao;
+    const e0 = (await estadoAtual(segredo)).estado;
+    const floresta = uidDaMao(e0, 'Forest', nomes);
+    const r = await chamar(cliente, 'executar_acoes', { acoes: [
+      { ferramenta: 'jogar_carta', uid: floresta, destino: 'campo' },
+      { ferramenta: 'virar', uids: [floresta] },
+      { ferramenta: 'ajustar_vida', jogador: 'eu', delta: -2, motivo: 'teste' },
+      { ferramenta: 'mensagem', texto: 'jogando em lote' }
+    ] });
+    expect(r.erro).toBe(false);
+    expect(r.json.resultados).toHaveLength(4);
+    expect(r.json.mesa).toContain('vida Claude 38');
+    const depois = await estadoAtual(segredo);
+    expect(depois.revisao).toBe(antes + 1);
+    expect(depois.estado.jogadores[1].zonas.campo[0]).toMatchObject({ uid: floresta, virada: true });
+  });
+
+  it('executar_acoes e tudo ou nada: uma falha nao aplica nenhuma e diz qual foi', async () => {
+    const { segredo, cliente } = await novaPartida('lote-erro');
+    const antes = await estadoAtual(segredo);
+    const floresta = uidDaMao(antes.estado, 'Forest', nomes);
+    const r = await chamar(cliente, 'executar_acoes', { acoes: [
+      { ferramenta: 'jogar_carta', uid: floresta, destino: 'campo' },
+      { ferramenta: 'virar', uids: ['nao-existe'] }
+    ] });
+    expect(r.erro).toBe(true);
+    expect(r.texto).toMatch(/Ação 2 \(virar\) falhou/);
+    expect(r.texto).toMatch(/Nada foi aplicado/);
+    const depois = await estadoAtual(segredo);
+    expect(depois.revisao).toBe(antes.revisao);
+    expect(depois.estado.jogadores[1].zonas.campo).toHaveLength(0);
+    // parâmetro inválido também é recusado antes de tocar na mesa
+    const ruim = await chamar(cliente, 'executar_acoes', { acoes: [{ ferramenta: 'ajustar_vida', jogador: 'eu' }] });
+    expect(ruim.erro).toBe(true);
+    expect(ruim.texto).toMatch(/Ação 1 \(ajustar_vida\): parâmetros inválidos/);
+  });
+});
 });

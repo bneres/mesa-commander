@@ -161,11 +161,11 @@ export class Partida extends DurableObject<Env> {
   private api(): ApiPartida {
     return {
       ler: async () => ({ estado: this.estado, cartas: this.cartas, revisao: this.meta.revisao }),
-      mutar: async <T>(fn: (m: Mesa) => T): Promise<T> => {
+      mutar: async <T>(fn: (m: Mesa, revisao: number) => T): Promise<T> => {
         if (!this.estado) throw new ErroJogo('A partida ainda não foi criada na mesa. Peça para a pessoa tocar em "Criar partida online" na Mesa Commander.');
         // trabalha numa cópia: se a jogada der erro, o estado verdadeiro não muda
         const rascunho = structuredClone(this.estado);
-        const resultado = fn({ estado: rascunho, cartas: this.cartas });
+        const resultado = fn({ estado: rascunho, cartas: this.cartas }, this.meta.revisao + 1);
         this.estado = rascunho;
         const agora = Date.now();
         this.meta = { ...this.meta, revisao: this.meta.revisao + 1, atualizadoEm: agora };
