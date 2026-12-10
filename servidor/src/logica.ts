@@ -273,7 +273,8 @@ const lista = (m: Mesa, arr: Inst[]) => arr.map(x => ({ uid: x.uid, nome: nomeDe
 export function buscarNoGrimorio(m: Mesa, ji: number, texto: string) {
   const q = norm(texto || '');
   const achadas = m.estado.jogadores[ji].zonas.grimorio
-    .filter(x => !q || norm(nomeDe(m, x) + ' ' + (cartaDe(m, x)?.tipo || '')).includes(q));
+    .filter(x => !q || norm(nomeDe(m, x) + ' ' + (cartaDe(m, x)?.tipo || '')).includes(q))
+    .sort((a, b) => nomeDe(m, a).localeCompare(nomeDe(m, b), 'pt-BR')); // A–Z: a ordem do grimório não pode vazar
   return { total: achadas.length, cartas: lista(m, achadas.slice(0, 100)) };
 }
 

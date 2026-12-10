@@ -233,6 +233,16 @@ describe('vida, veneno, comandante e marcadores', () => {
   });
 });
 
+describe('buscar_no_grimorio', () => {
+  it('lista em ordem alfabetica, sem revelar a ordem do grimorio', () => {
+    const r = L.buscarNoGrimorio(m, 1, '');
+    const nomes = r.cartas.map(c => c.nome);
+    expect(nomes).toEqual([...nomes].sort((a, b) => a.localeCompare(b, 'pt-BR')));
+    expect(nomes).not.toEqual(claude().zonas.grimorio.map(x => L.nomeDe(m, x)));
+    expect(r.total).toBe(6);
+  });
+});
+
 describe('revelar_ate, lealdade, jogar do cemiterio, compra no turno 1', () => {
   // grimório do Claude (de cima para baixo): Swamp, Forest, Lightning Bolt, Sol Ring, Delver, Grizzly Bears
   const topo = () => claude().zonas.grimorio.map(x => L.nomeDe(m, x));

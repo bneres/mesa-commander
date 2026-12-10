@@ -920,7 +920,7 @@ function modalBusca(ji) {
       if (q && !norm(nomeDe(x)).includes(q)) return false;
       if (jog.maoOculta) { if (vistos.has(x.carta)) return false; vistos.add(x.carta); }
       return true;
-    }).slice(0, 60);
+    }).sort((a, b) => nomeDe(a).localeCompare(nomeDe(b), 'pt-BR')).slice(0, 60); // A–Z: a ordem do grimório não pode vazar
     const dest = jog.maoOculta ? [['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio']] : [['mao', 'Mão'], ['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio']];
     $('#resBusca').innerHTML = itens.length ? itens.map(x => {
       const c = cartaDe(x);
