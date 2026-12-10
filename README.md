@@ -19,6 +19,8 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Lealdade, flashback e primeiro turno.** Planeswalker entra no campo com a lealdade da carta (campo `loyalty` do Scryfall). O Claude pode jogar cartas do cemitério e do exílio (`jogar_carta`). Quem começa não compra no turno 1: a mesa pede confirmação (e o servidor recusa `comprar` sem `efeito=true`), porque compras por efeito de carta são permitidas.
 
+**Revelar até…** O botão "Revelar até…" de cada jogador revela o grimório até achar um tipo (criatura, terreno, não terreno, artefato…), mostra as cartas e já leva a achada e as outras aonde você escolher.
+
 **Status.** Cada jogador tem contadores de veneno, radiação e "Anel te tenta" (0 a 4), e botões de bênção da cidade e monarca (👑, só um jogador por vez). A mesa só registra; os efeitos você aplica. O Claude usa a ferramenta `status`.
 
 **Equipar e auras.** No detalhe de uma carta do campo, "Equipar / anexar" prende a carta a outra permanente (sua ou do oponente); ela aparece junto da carta que a recebe. Se a carta que recebe sair do campo, o anexo é solto. O Claude usa a ferramenta `anexar`.

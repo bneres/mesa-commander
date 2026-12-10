@@ -787,7 +787,7 @@ function htmlJogador(ji) {
         <button data-a="desvirarTudo" data-j="${ji}">Desvirar tudo</button>
         <button data-a="buscar" data-j="${ji}">${jog.maoOculta ? 'Jogar carta' : 'Buscar no grimório'}</button>
         <button data-a="ficha" data-j="${ji}">Criar ficha</button>
-        ${jog.maoOculta ? '' : `<button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
+        ${jog.maoOculta ? '' : `<button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
       </div>
     </div>
     <div class="campo">
@@ -883,6 +883,29 @@ function modalPilha(ji, zona) {
 }
 
 // Busca no grimório (mão visível) ou "Jogar carta" (mão oculta: o grimório é o deck restante)
+// "Revele cartas do topo do grimório até revelar X" (Jhoira, Nissa, Jace −3, Borg Queen...)
+const TIPOS_PT = { criatura: 'creature', terreno: 'land', artefato: 'artifact', encantamento: 'enchantment', feitico: 'sorcery', instantanea: 'instant',
+  magica: 'instant', planeswalker: 'planeswalker', lendaria: 'legendary', batalha: 'battle' };
+function casaComTipo(inst, criterio) {
+  const c = norm(criterio), neg = /^(non-?|nao |sem )/.test(c);
+  const palavra = c.replace(/^(non-?|nao |sem )/, '').trim(), alvo = TIPOS_PT[palavra] || palavra;
+  const tipo = norm(inst.ficha?.tipo || cartaDe(inst)?.tipo || '');
+  return neg ? !tipo.includes(alvo) : tipo.includes(alvo);
+}
+function modalRevelarAte(ji) {
+  const tipos = [['Creature', 'Criatura'], ['Land', 'Terreno'], ['nonland', 'Não terreno'], ['Artifact', 'Artefato'], ['Enchantment', 'Encantamento'],
+    ['Instant', 'Mágica instantânea'], ['Sorcery', 'Feitiço'], ['Planeswalker', 'Planeswalker'], ['Legendary', 'Lendária']];
+  abrirModal(`<h3><span>Revelar até… (${esc(J(ji).nome)})</span>${btFechar}</h3>
+    <p class="sutil">Revela as cartas do topo do grimório, uma a uma, até achar o tipo pedido. Elas aparecem no histórico.</p>
+    <div class="form">
+      <label>Tipo<select id="raTipo">${tipos.map(([v, r]) => `<option value="${v}">${r}</option>`).join('')}<option value="">Outro (digite abaixo)…</option></select></label>
+      <label>Outro tipo ou subtipo<input id="raOutro" placeholder="Ex.: Zombie, Equipment, nonland"></label>
+      <label>Quantas achar<input id="raQtd" type="number" min="1" max="10" value="1"></label>
+      <label>A carta achada vai para<select id="raAchada"><option value="">Fica no topo</option><option value="mao">Mão</option><option value="campo">Campo</option><option value="cemiterio">Cemitério</option><option value="exilio">Exílio</option><option value="fundo">Fundo do grimório</option></select></label>
+      <label>As outras reveladas vão para<select id="raResto"><option value="">Ficam no topo</option><option value="fundo" selected>Fundo (ordem aleatória)</option><option value="cemiterio">Cemitério</option><option value="exilio">Exílio</option><option value="mao">Mão</option></select></label>
+    </div>
+    <div class="acoes"><button class="pri" data-a="revelarAteIr" data-j="${ji}">Revelar</button></div>`);
+}
 function modalBusca(ji) {
   const jog = J(ji);
   abrirModal(`<h3><span>${jog.maoOculta ? 'Jogar carta de ' + esc(jog.nome) : 'Grimório de ' + esc(jog.nome)}</span>${btFechar}</h3>
@@ -1728,6 +1751,26 @@ const acoes = {
   mulligan: d => agir(() => { const j = J(+d.j); j.zonas.grimorio.push(...j.zonas.mao); j.zonas.mao = []; embaralhar(j.zonas.grimorio); comprar(+d.j, 7); },
     `${J(+d.j).nome} fez mulligan (mande as cartas extras para o fundo pelo detalhe da carta)`),
   buscar: d => modalBusca(+d.j),
+  revelarAte: d => modalRevelarAte(+d.j),
+  revelarAteIr: d => {
+    const ji = +d.j, jog = J(ji);
+    const tipo = ($('#raOutro').value.trim() || $('#raTipo').value);
+    if (!tipo) return;
+    const quer = Math.max(1, Math.min(10, +$('#raQtd').value || 1)), dAch = $('#raAchada').value, dResto = $('#raResto').value;
+    const reveladas = [], achadas = [];
+    for (const x of jog.zonas.grimorio) { reveladas.push(x); if (casaComTipo(x, tipo) && achadas.push(x) >= quer) break; }
+    const resto = reveladas.filter(x => !achadas.includes(x));
+    const nomes = arr => arr.map(nomeDe).join(', ') || '—';
+    agir(() => {
+      registrar(`${jog.nome} revelou do grimório até achar ${tipo}: ${nomes(reveladas)}${achadas.length ? ` — achou ${nomes(achadas)}` : ' — não achou'}`);
+      if (dResto === 'fundo') embaralhar(resto);
+      if (dAch) achadas.forEach(x => mover(ji, x.uid, dAch));
+      if (dResto) resto.forEach(x => mover(ji, x.uid, dResto));
+    });
+    abrirModal(`<h3><span>Reveladas (${reveladas.length})</span>${btFechar}</h3>
+      <div class="cartas">${reveladas.map(x => `<div style="width:var(--cw)">${htmlCarta(ji, x, { estatica: true })}${achadas.includes(x) ? '<div class="sutil" style="text-align:center">achada</div>' : ''}</div>`).join('') || '<span class="vazio">Grimório vazio.</span>'}</div>
+      ${achadas.length < quer ? `<p class="mau">Só achei ${achadas.length} de ${quer}: o grimório acabou.</p>` : ''}`);
+  },
   ficha: d => modalFicha(+d.j),
   revelar: d => {
     const a = acharInst(J(+d.j), d.u); if (!a || a.zona !== 'mao') return;
