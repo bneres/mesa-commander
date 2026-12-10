@@ -26,6 +26,7 @@ export interface Inst {
   cont: Record<string, number>; // marcadores
   verso?: boolean; // face de trás de carta de duas faces
   imposto?: number; // vezes que o comandante foi conjurado
+  revelada?: boolean; // carta da mão mostrada ao oponente
   anexa?: string; // uid da permanente a que esta está anexada (equipamento, aura...)
 }
 

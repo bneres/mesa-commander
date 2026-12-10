@@ -88,6 +88,8 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `marcadores` | Marcadores em uma carta (+1/+1, Lealdade, Carga…). |
 | `criar_ficha` | Cria fichas pelo nome oficial em inglês (`Treasure`, `Food`, `Clue`, `Soldier`…; nomes comuns em português também servem). O servidor busca a ficha real no Scryfall e ela fica com tipo, texto e imagem, que aparecem na mesa e em `ver_mesa`/`ler_carta`. Se o Scryfall não responder ou não tiver a ficha, ela é criada só com nome, P/R e cor, e a resposta avisa. |
 | `status` | Radiação e tentações do Anel (`delta`), bênção da cidade e monarca (`ativo`). `ver_mesa` mostra `radiacao`, `tentacoesDoAnel`, `bencaoDaCidade` e `monarca`. A mesa só registra: os efeitos são feitos com as outras ferramentas. |
+| `revelar_carta` | Mostra ao oponente uma carta da sua mão (`revelar: false` esconde). `ver_mesa` mostra `maoRevelada` do oponente. |
+| `enviar_para_mesa` | Passa uma permanente do campo para a mesa do oponente (`para: "oponente"`) ou para a sua (`"eu"`), com marcadores e anexos. |
 | `anexar` | Anexa um equipamento ou aura seu a outra permanente do campo (sem `alvo_uid`, desanexa). `ver_mesa` mostra `anexadaA` e `anexos`. |
 | `transformar`, `embaralhar`, `mulligan` | Cartas de duas faces, embaralhar e mulligan. |
 | `passar_fase`, `passar_vez` | Etapa do turno (informativa) e passar a vez. |
@@ -115,7 +117,7 @@ Cada jogada do Claude e cada gravação da mesa é uma requisição. A mesa mant
 ## Testes
 
 ```bash
-npm test             # 100 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
+npm test             # 103 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
 npm run test:dev     # ponta a ponta contra um "wrangler dev" de verdade + testes do JavaScript da mesa (leitura de lista, importação, fichas) com um Scryfall simulado
 npm run tipos        # confere os tipos (TypeScript)
 ```

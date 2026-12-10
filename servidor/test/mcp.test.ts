@@ -24,7 +24,7 @@ describe('protocolo MCP', () => {
     const { tools } = await cliente.listTools();
     const lista = tools.map(t => t.name);
     for (const esperada of ['ver_mesa', 'ver_minha_mao', 'comprar', 'jogar_carta', 'mover_carta', 'virar', 'desvirar', 'ajustar_vida',
-      'dano_comandante', 'marcadores', 'criar_ficha', 'anexar', 'status', 'embaralhar', 'passar_fase', 'passar_vez', 'mensagem']) {
+      'dano_comandante', 'marcadores', 'criar_ficha', 'anexar', 'revelar_carta', 'enviar_para_mesa', 'status', 'embaralhar', 'passar_fase', 'passar_vez', 'mensagem']) {
       expect(lista, esperada).toContain(esperada);
     }
     // descricoes em portugues e consultas marcadas como somente leitura

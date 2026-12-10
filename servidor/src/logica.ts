@@ -135,6 +135,7 @@ export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: str
   else jog.zonas[lugar.zona].splice(lugar.idx, 1);
   // a carta deixa de ser "item da pilha": tira os campos extras
   delete (inst as Partial<ItemPilha>).dono; delete (inst as Partial<ItemPilha>).alvo;
+  delete inst.revelada; // ao mudar de zona a carta volta a ser oculta
   soltarAnexos(estado, inst); // sair do campo desfaz os anexos (da carta e dos que estavam nela)
 
   if (inst.ficha && destino !== 'campo') return `ficha ${inst.ficha.nome} saiu do jogo`;
@@ -181,6 +182,7 @@ export function cartaParaIA(m: Mesa, jog: Jogador, inst: Inst, comTexto: boolean
     if (comTexto && c.texto) o.texto = c.texto;
   }
   if (inst.virada) o.virada = true;
+  if (inst.revelada) o.revelada = true;
   if (inst.verso) o.transformada = true;
   if (inst.anexa) { const h = achar(m.estado, inst.anexa); o.anexadaA = { uid: inst.anexa, nome: h ? nomeDe(m, h.inst) : '?' }; }
   const anexos = m.estado.jogadores.flatMap(j => j.zonas.campo).filter(x => x.anexa === inst.uid).map(x => ({ uid: x.uid, nome: nomeDe(m, x) }));
@@ -232,7 +234,9 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0,
     // a sua mão aparece; a do oponente é só uma quantidade
     voce: { ...publico(eu), mao: eu.zonas.mao.map(x => cartaParaIA(m, eu, x, comTexto)) },
-    oponente: { ...publico(op), cartasNaMao: op.maoOculta ? op.maoQtd : op.zonas.mao.length },
+    // do oponente só se vê a quantidade de cartas na mão, mais as que ele revelou
+    oponente: { ...publico(op), cartasNaMao: op.maoOculta ? op.maoQtd : op.zonas.mao.length,
+      ...(op.zonas.mao.some(x => x.revelada) ? { maoRevelada: op.zonas.mao.filter(x => x.revelada).map(x => cartaParaIA(m, op, x, true)) } : {}) },
     pilha: (estado.pilha ?? []).map(p => ({
       uid: p.uid, nome: nomeDe(m, p), dono: estado.jogadores[p.dono]?.nome, ...(p.alvo ? { alvo: p.alvo } : {})
     })),
@@ -351,6 +355,27 @@ export function ajustarVeneno(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', delt
   registrar(m.estado, ator.autor, `${alvo.nome}: veneno ${d > 0 ? '+' : ''}${d} (agora ${alvo.veneno})`);
   const der = derrotado(alvo);
   return `${alvo.nome}: veneno ${d > 0 ? '+' : ''}${d}, agora ${alvo.veneno}.` + (der ? ` ATENÇÃO: ${alvo.nome} está derrotado (${der}).` : '');
+}
+
+// Mostra (ou volta a esconder) uma carta da sua mão ao oponente. A carta sai de "revelada" ao mudar de zona.
+export function revelarCarta(m: Mesa, ator: Ator, uid: string, revelar: boolean) {
+  const a = exigirCarta(m.estado, uid);
+  if (a.ji !== ator.ji || a.zona !== 'mao') throw new ErroJogo('Você só revela cartas que estão na sua mão.');
+  if (revelar) a.inst.revelada = true; else delete a.inst.revelada;
+  registrar(m.estado, ator.autor, `${revelar ? 'revelou' : 'escondeu de novo'} ${nomeDe(m, a.inst)} (mão)`);
+  return `${nomeDe(m, a.inst)} ${revelar ? 'revelada ao oponente' : 'escondida de novo'}.`;
+}
+
+// Passa uma permanente do campo de um jogador para o campo do outro (Donate, Control Magic...).
+// Marcadores, virada e anexos vão junto. Quando morrer, vai para o cemitério de quem a controla na mesa.
+export function enviarParaMesa(m: Mesa, ator: Ator, uid: string, para: 'eu' | 'oponente') {
+  const a = exigirNoCampo(m, uid);
+  const destino = para === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji);
+  if (a.ji === destino) throw new ErroJogo(`${nomeDe(m, a.inst)} já está na mesa de ${m.estado.jogadores[destino].nome}.`);
+  m.estado.jogadores[a.ji].zonas.campo.splice(a.idx, 1);
+  m.estado.jogadores[destino].zonas.campo.push(a.inst);
+  registrar(m.estado, ator.autor, `${nomeDe(m, a.inst)} passou para a mesa de ${m.estado.jogadores[destino].nome}`);
+  return `${nomeDe(m, a.inst)} está agora na mesa de ${m.estado.jogadores[destino].nome}.`;
 }
 
 export const STATUS = ['radiacao', 'anel', 'bencao_cidade', 'monarca'] as const;

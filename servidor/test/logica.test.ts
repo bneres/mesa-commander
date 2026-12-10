@@ -233,6 +233,40 @@ describe('vida, veneno, comandante e marcadores', () => {
   });
 });
 
+describe('revelar da mao e passar permanente para outra mesa', () => {
+  it('revelar mostra a carta ao oponente (aqui, ao Claude) e some ao mudar de zona', () => {
+    const op = bielan();
+    op.zonas.mao[0].revelada = true;
+    const v = L.visaoParaIA(m, 1) as any;
+    expect(v.oponente.maoRevelada).toHaveLength(1);
+    expect(v.oponente.maoRevelada[0].uid).toBe(op.zonas.mao[0].uid);
+    expect(v.oponente.cartasNaMao).toBe(3); // a quantidade continua aparecendo
+    L.moverInterno(m, L.achar(m.estado, op.zonas.mao[0].uid)!, 'campo');
+    expect(op.zonas.campo[0].revelada).toBeUndefined();
+  });
+  it('Claude revela e esconde cartas da propria mao, so da mao', () => {
+    const urso = uidNaMao('Grizzly Bears');
+    expect(L.revelarCarta(m, ator, urso, true)).toMatch(/revelada/);
+    expect((L.visaoParaIA(m, 1) as any).voce.mao.find((c: any) => c.uid === urso).revelada).toBe(true);
+    expect(L.revelarCarta(m, ator, urso, false)).toMatch(/escondida/);
+    expect(claude().zonas.mao.find(x => x.uid === urso)!.revelada).toBeUndefined();
+    L.jogarCarta(m, ator, urso, 'campo');
+    expect(() => L.revelarCarta(m, ator, urso, true)).toThrow(/na sua mão/);
+  });
+  it('enviar_para_mesa leva marcadores junto e recusa quando ja esta la', () => {
+    const urso = uidNaMao('Grizzly Bears');
+    L.jogarCarta(m, ator, urso, 'campo');
+    L.marcadores(m, ator, urso, '+1/+1', 2);
+    expect(() => L.enviarParaMesa(m, ator, urso, 'eu')).toThrow(/já está na mesa/);
+    L.enviarParaMesa(m, ator, urso, 'oponente');
+    expect(claude().zonas.campo).toHaveLength(0);
+    expect(bielan().zonas.campo.at(-1)).toMatchObject({ uid: urso, cont: { '+1/+1': 2 } });
+    L.enviarParaMesa(m, ator, urso, 'eu'); // e de volta (roubo)
+    expect(claude().zonas.campo.map(x => x.uid)).toEqual([urso]);
+    expect(() => L.enviarParaMesa(m, ator, uidNaMao('Forest'), 'oponente')).toThrow(/não está no campo/);
+  });
+});
+
 describe('status: radiacao, Anel, bencao da cidade e monarca', () => {
   it('radiacao e Anel somam (Anel vai de 0 a 4) e aparecem para a IA', () => {
     L.ajustarStatus(m, ator, 'eu', 'radiacao', 3);

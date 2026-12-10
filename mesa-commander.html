@@ -91,7 +91,7 @@ header .turno b{color:var(--ouro);font-weight:600}
 .grupo-anexo{display:flex;align-items:center;flex:none}
 .grupo-anexo>.carta:not(:last-child){margin-right:calc(var(--cw) * -.68)}
 .grupo-anexo>.carta:last-child{z-index:2}
-.anexo-tag{position:absolute;bottom:3px;left:3px;font-size:9px;background:#000b;border-radius:4px;padding:1px 4px;color:var(--ouro)}
+.anexo-tag,.rev-tag{position:absolute;bottom:3px;left:3px;font-size:9px;background:#000b;border-radius:4px;padding:1px 4px;color:var(--ouro)}
 .ficha-tag{position:absolute;top:4px;right:4px;font-size:9px;background:#000a;border-radius:4px;padding:1px 4px;color:#fff}
 .conts{position:absolute;left:3px;bottom:3px;display:flex;flex-wrap:wrap;gap:2px;max-width:calc(100% - 6px)}
 .conts span{background:var(--ouro);color:#1b1608;font:700 12px/1 "Barlow Condensed";border-radius:4px;padding:2px 4px}
@@ -134,6 +134,8 @@ header .turno b{color:var(--ouro);font-weight:600}
 .painel-ia .cab{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .painel-ia .cab b{font:600 20px/1.1 "Barlow Condensed"}
 .painel-ia .cab .sutil{margin-right:auto}
+.feed-det summary{cursor:pointer;font-size:13px;color:var(--suave,#9db3aa);padding:2px 0}
+.feed-det[open] summary{margin-bottom:6px}
 .feed{display:grid;gap:6px;max-height:260px;overflow:auto;font-size:14px;align-content:start}
 .fala{padding:6px 10px;border-radius:8px;background:var(--mesa);white-space:pre-wrap}
 .fala.acao{background:none;color:var(--ink2);font-size:13px;padding:0 10px}
@@ -548,6 +550,7 @@ function mover(ji, uid, destino, opc = {}) {
     jog.zonas[zona].splice(a.idx, 1);
   }
   delete inst.dono; delete inst.alvo; // campos que só valem enquanto a carta está na pilha
+  delete inst.revelada; // mudou de zona: volta a ser oculta
   soltarAnexos(inst);
   if (inst.ficha && destino !== 'campo') { registrar(`${jog.nome}: ficha ${inst.ficha.nome} saiu do jogo`); return; }
   if (destino !== 'campo' && destino !== 'pilha') { inst.virada = false; inst.cont = {}; inst.verso = false; }
@@ -603,6 +606,9 @@ function derrotado(jog) {
 /* ---------- 6. Renderização ---------- */
 // Fichas sem imagem (criadas pelo servidor sem achar o Scryfall, ou antes desta versão): a mesa busca
 // aqui, uma vez por ficha, e completa tipo, texto e imagem.
+// Preferências de tela que não fazem parte da partida
+const ui = { feedAberto: true };
+document.addEventListener('toggle', e => { if (e.target.classList?.contains('feed-det')) ui.feedAberto = e.target.open; }, true);
 const fichasTentadas = new Set();
 async function completarFichas() {
   const pend = new Map();
@@ -693,10 +699,11 @@ function htmlCarta(ji, inst, opc = {}) {
   else if (c && (inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP)))
     face = `<img src="${esc(inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP))}" alt="${esc(c.nome)}" loading="lazy" draggable="false">`;
   else face = `<div class="ct"><b>${esc(c?.nome || 'Carta')}</b><span>${esc(c?.tipo || '')}</span>${c?.pt ? `<span class="pt">${esc(c.pt)}</span>` : ''}</div>`;
+  const rev = inst.revelada ? '<span class="anexo-tag">revelada</span>' : '';
   const girar = opc.girar ? `<button class="girar" data-a="girar" data-j="${ji}" data-u="${inst.uid}" aria-label="Virar ou desvirar">⟳</button>` : '';
   const imp = opc.imposto && inst.imposto ? `<span class="imposto">+${inst.imposto * 2}</span>` : '';
   const attrs = opc.estatica ? 'style="width:100%;height:auto;aspect-ratio:63/88;cursor:default"' : `data-a="ver" data-j="${ji}" data-u="${inst.uid}"`;
-  return `<div class="carta ${inst.virada ? 'virada' : ''}" ${attrs} title="${esc(nomeDe(inst))}">${face}${cont ? `<div class="conts">${cont}</div>` : ''}${girar}${imp}</div>`;
+  return `<div class="carta ${inst.virada ? 'virada' : ''}" ${attrs} title="${esc(nomeDe(inst))}">${face}${rev}${cont ? `<div class="conts">${cont}</div>` : ''}${girar}${imp}</div>`;
 }
 
 function htmlPilha(ji, zona, rotulo) {
@@ -765,7 +772,7 @@ function htmlJogador(ji) {
     <div class="pilhas">${htmlPilha(ji, 'grimorio', 'Grimório')}${htmlPilha(ji, 'cemiterio', 'Cemitério')}${htmlPilha(ji, 'exilio', 'Exílio')}</div>
   </section>
   ${jog.controle === 'ia'
-    ? `<div class="mao mao-ia"><span class="sutil">Mão de ${esc(jog.nome)} (oculta)</span>${jog.zonas.mao.map(() => '<div class="carta"><div class="verso"></div></div>').join('') || '<span class="vazio">vazia</span>'}</div>`
+    ? `<div class="mao mao-ia"><span class="sutil">Mão de ${esc(jog.nome)} (oculta)</span>${jog.zonas.mao.map(x => x.revelada ? htmlCarta(ji, x, { estatica: true }) : '<div class="carta"><div class="verso"></div></div>').join('') || '<span class="vazio">vazia</span>'}</div>`
     : !jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
 }
 
@@ -831,6 +838,8 @@ function modalCarta(ji, uid) {
         ${zona === 'campo' ? htmlAnexar(ji, inst) : ''}
         ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${c?.imgVerso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>
           <div class="grupo"><span class="t">Marcadores</span><div class="linhas">${contadores}</div></div>` : ''}
+        ${zona === 'mao' && !jog.maoOculta ? `<div class="acoes"><button data-a="revelar" data-j="${ji}" data-u="${uid}">${inst.revelada ? 'Esconder de novo' : 'Revelar ao oponente'}</button></div>` : ''}
+        ${zona === 'campo' && estado.jogadores.length > 1 ? `<div class="acoes"><button data-a="entregar" data-j="${ji}" data-u="${uid}">Enviar para a mesa de ${esc(estado.jogadores[estado.jogadores.findIndex((_, i) => i !== ji)].nome)}</button></div>` : ''}
         <div class="grupo"><span class="t">Mover para</span><div class="acoes">${destinos.map(d => `<button data-a="mover" data-j="${ji}" data-u="${uid}" data-d="${d}">${rot[d]}</button>`).join('')}</div></div>
         ${(c?.link || inst.ficha?.link || '').startsWith('https://') ? `<a href="${esc(c?.link || inst.ficha.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
       </div>
@@ -965,6 +974,7 @@ function cartaParaIA(jog, inst, comTexto) {
     if (comTexto && c.texto) o.texto = c.texto;
   }
   if (inst.virada) o.virada = true;
+  if (inst.revelada) o.revelada = true;
   if (inst.verso) o.transformada = true;
   if (inst.anexa) { const h = acharEmQualquer(inst.anexa); o.anexadaA = { uid: inst.anexa, nome: h ? nomeDe(h.inst) : '?' }; }
   const filhos = estado.jogadores.flatMap(x => x.zonas.campo).filter(y => y.anexa === inst.uid).map(y => ({ uid: y.uid, nome: nomeDe(y) }));
@@ -989,7 +999,8 @@ function estadoParaIA(ji) {
     nome: jog.nome, vida: jog.vida, veneno: jog.veneno, radiacao: jog.radiacao || 0, tentacoesDoAnel: jog.anel || 0, bencaoDaCidade: !!jog.bencao,
     monarca: estado.monarca === estado.jogadores.indexOf(jog), danoDeComandanteRecebido: danoCmdRecebido(jog),
     ...(ehEu ? { mao: jog.zonas.mao.map(x => cartaParaIA(jog, x, true)) }
-      : { cartasNaMao: jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length }),
+      : { cartasNaMao: jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length,
+          ...(jog.zonas.mao.some(x => x.revelada) ? { maoRevelada: jog.zonas.mao.filter(x => x.revelada).map(x => cartaParaIA(jog, x, true)) } : {}) }),
     cartasNoGrimorio: jog.maoOculta ? Math.max(0, jog.zonas.grimorio.length - jog.maoQtd) : jog.zonas.grimorio.length,
     zonaDeComando: jog.zonas.comando.map(x => cartaParaIA(jog, x, true)),
     campo: jog.zonas.campo.map(x => cartaParaIA(jog, x, true)),
@@ -1046,6 +1057,8 @@ const FERRAMENTAS_IA = [
     { uid: tUid, tipo: { type: 'string', enum: ['+1/+1', 'Lealdade', 'Carga', 'Outro'] }, delta: { type: 'integer' } }),
   ferramenta('criar_ficha', 'Cria fichas no seu campo. Use o nome oficial em inglês da ficha (Treasure, Food, Clue, Blood, Soldier, Zombie…): a mesa busca a ficha real no Scryfall, com tipo, texto e imagem. Se não achar, cria uma ficha simples com os dados informados.',
     { nome: { type: 'string' }, poder_resistencia: { type: 'string', description: 'Ex.: 1/1. Texto vazio se não for criatura.' }, cor: { type: 'string', enum: ['W', 'U', 'B', 'R', 'G', 'M', 'C'] }, quantidade: { type: 'integer' } }),
+  ferramenta('revelar_carta', 'Mostra ao oponente uma carta da sua mão (revelar=false esconde de novo).', { uid: tUid, revelar: { type: 'boolean' } }),
+  ferramenta('enviar_para_mesa', 'Passa uma permanente do campo para a mesa do oponente (para="oponente") ou para a sua (para="eu"). Marcadores e anexos vão junto.', { uid: tUid, para: { type: 'string', enum: ['eu', 'oponente'] } }),
   ferramenta('anexar', 'Anexa uma permanente sua no campo (equipamento, aura...) a outra permanente do campo, sua ou do oponente. Sem alvo_uid, desanexa.', { uid: tUid, alvo_uid: { type: 'string', description: 'uid de quem recebe o anexo; omita para desanexar.' } }),
   ferramenta('transformar', 'Vira uma carta de duas faces sua, no campo, para a outra face.', { uid: tUid }),
   ferramenta('embaralhar', 'Embaralha o seu grimório.'),
@@ -1055,7 +1068,7 @@ const FERRAMENTAS_IA = [
     { resumo: { type: 'string', description: 'Uma ou duas frases para o oponente.' }, passar_vez: { type: 'boolean' } })
 ];
 // Ferramentas que mudam a mesa (aparecem no painel como ação)
-const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'anexar', 'status', 'transformar', 'embaralhar', 'mulligan']);
+const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'revelar_carta', 'enviar_para_mesa', 'anexar', 'status', 'transformar', 'embaralhar', 'mulligan']);
 
 function acharEmQualquer(uid) {
   for (let i = 0; i < estado.jogadores.length; i++) {
@@ -1161,6 +1174,19 @@ async function executarFerramenta(ji, nome, ent) {
       agir(() => { for (let k = 0; k < qtd; k++) { const f = { uid: novoUid(), carta: null, ficha: montarFicha(ent.nome, pt, cor, dados), virada: false, cont: {} }; eu.zonas.campo.push(f); criadas.push(f.uid); } },
         `${eu.nome} criou ${qtd} ficha(s) ${fichaNome}`);
       return ok(`Criou ${qtd} ficha(s) ${fichaNome}${dados ? ` (${dados.tipo}${dados.pt ? ' ' + dados.pt : ''})` : ' (sem dados do Scryfall)'}. uids: ${criadas.join(', ')}`);
+    }
+    case 'revelar_carta': {
+      const a = acharEmQualquer(ent.uid); if (!a || a.ji !== ji || a.zona !== 'mao') return erro('Você só revela cartas da sua mão.');
+      const rev = ent.revelar !== false;
+      agir(() => { if (rev) a.inst.revelada = true; else delete a.inst.revelada; }, `${eu.nome} ${rev ? 'revelou' : 'escondeu de novo'} ${nomeDe(a.inst)} (mão)`);
+      return ok(`${nomeDe(a.inst)} ${rev ? 'revelada' : 'escondida de novo'}.`);
+    }
+    case 'enviar_para_mesa': {
+      const a = noCampo(ent.uid); if (!a) return erro('Essa carta não está no campo.');
+      const destino = ent.para === 'eu' ? ji : qual('oponente');
+      if (a.ji === destino) return erro(`${nomeDe(a.inst)} já está na mesa de ${J(destino).nome}.`);
+      agir(() => { J(a.ji).zonas.campo.splice(a.idx, 1); J(destino).zonas.campo.push(a.inst); }, `${nomeDe(a.inst)} passou para a mesa de ${J(destino).nome}`);
+      return ok(`${nomeDe(a.inst)} está agora na mesa de ${J(destino).nome}.`);
     }
     case 'anexar': {
       const a = noCampo(ent.uid); if (!a || a.ji !== ji) return erro('Essa carta não é sua ou não está no campo.');
@@ -1330,7 +1356,7 @@ function htmlPainelIA() {
   return `<section class="painel-ia" aria-label="Oponente por IA">
     <div class="cab"><b>${esc(jog.nome)} · IA</b><span class="sutil">${esc(nomeModelo())} · nesta sessão: ${ia.uso.entrada.toLocaleString('pt-BR')} tokens de entrada, ${ia.uso.saida.toLocaleString('pt-BR')} de saída</span>
     <button class="min" data-a="configIA">Configurar</button></div>
-    <div class="feed" aria-live="polite">${feed}</div>${corpo}</section>`;
+    <details class="feed-det" ${ui.feedAberto ? 'open' : ''}><summary>Log e mensagens</summary><div class="feed" aria-live="polite">${feed}</div></details>${corpo}</section>`;
 }
 
 function modalConfigIA(aviso = '') {
@@ -1667,6 +1693,17 @@ const acoes = {
     `${J(+d.j).nome} fez mulligan (mande as cartas extras para o fundo pelo detalhe da carta)`),
   buscar: d => modalBusca(+d.j),
   ficha: d => modalFicha(+d.j),
+  revelar: d => {
+    const a = acharInst(J(+d.j), d.u); if (!a || a.zona !== 'mao') return;
+    agir(() => { a.inst.revelada = !a.inst.revelada; }, `${J(+d.j).nome}: ${a.inst.revelada ? 'escondeu de novo' : 'revelou'} ${nomeDe(a.inst)} (mão)`);
+    modalCarta(+d.j, d.u);
+  },
+  entregar: d => {
+    const a = acharInst(J(+d.j), d.u); if (!a || a.zona !== 'campo') return;
+    const oi = estado.jogadores.findIndex((_, i) => i !== +d.j);
+    agir(() => { J(+d.j).zonas.campo.splice(a.idx, 1); J(oi).zonas.campo.push(a.inst); }, `${nomeDe(a.inst)} passou para a mesa de ${J(oi).nome}`);
+    fecharModal();
+  },
   anexar: d => {
     const a = acharInst(J(+d.j), d.u), alvo = $('#selAnexo')?.value; if (!a || !alvo) return;
     const h = estado.jogadores.flatMap(o => o.zonas.campo).find(y => y.uid === alvo); if (!h) return;
