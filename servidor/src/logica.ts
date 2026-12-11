@@ -256,6 +256,21 @@ export function derrotado(jog: Jogador): string {
 
 // A mesa como o jogador da IA pode vê-la: sem a mão e sem o grimório do adversário
 // (só as quantidades) e sem a ordem do grimório dela mesma.
+// Histórico em ordem cronológica, sem o horário do relógio.
+const semHora = (log: string[]) => log.map(l => l.replace(/^\d\d:\d\d · /, '')).reverse();
+
+// Tudo o que aconteceu depois da última jogada da IA (é o que a pessoa fez). Um recado
+// da IA não conta como jogada, para não esconder o que veio antes dele.
+function desdeUltimaJogada(estado: Estado, ji: number) {
+  const marca = ' · ' + estado.jogadores[ji].nome + ' (conector): ';
+  const i = estado.log.findIndex(l => l.includes(marca) && !l.includes(marca + 'disse: '));
+  return semHora(i < 0 ? estado.log : estado.log.slice(0, i));
+}
+
+export function verHistorico(m: Mesa, quantidade: number) {
+  return semHora(m.estado.log.slice(0, limitar(quantidade, 1, MAX_LOG)));
+}
+
 export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
   const { estado } = m;
   const oi = oponenteDe(estado, ji);
@@ -276,6 +291,7 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     fase: estado.fase, turno: estado.turno, vezDe: estado.jogadores[estado.vez]?.nome, ehSuaVez: estado.vez === ji,
     etapa: estado.etapa ? { id: estado.etapa, nome: nomeEtapa(estado.etapa) } : null,
     primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0,
+    desdeSuaUltimaJogada: desdeUltimaJogada(estado, ji),
     ...(estado.decisaoMao?.includes('pendente') ? { decisaoDaMao: { voce: estado.decisaoMao[ji], oponente: estado.decisaoMao[oi] } } : {}),
     ...(estado.prioridade ? { prioridade: estado.prioridade.para === ji
       ? `${estado.jogadores[estado.prioridade.de].nome} passou a vez e espera a sua resposta: jogue o que quiser (instantâneas) e depois chame passar_prioridade.`
@@ -287,8 +303,7 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
       ...(op.zonas.mao.some(x => x.revelada) ? { maoRevelada: op.zonas.mao.filter(x => x.revelada).map(x => cartaParaIA(m, op, x, true)) } : {}) },
     pilha: (estado.pilha ?? []).map(p => ({
       uid: p.uid, nome: nomeDe(m, p), dono: estado.jogadores[p.dono]?.nome, ...(p.alvo ? { alvo: p.alvo } : {})
-    })),
-    ultimosEventos: estado.log.slice(0, 10).map(l => l.replace(/^\d\d:\d\d · /, ''))
+    }))
   };
 }
 

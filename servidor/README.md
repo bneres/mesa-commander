@@ -83,6 +83,9 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 |---|---|
 | `ver_mesa` | Estado visível para o Claude: vida, campo, cemitério, exílio, comando, pilha, a mão dele, vez e etapa. Do oponente, só a quantidade de cartas na mão e no grimório. |
 | `ver_minha_mao` | A mão dele, com o texto completo das cartas. |
+| `ver_historico` | O histórico da partida em ordem cronológica (até 200 eventos). `ver_mesa` já traz em `desdeSuaUltimaJogada` o que a pessoa fez desde a última jogada da IA. |
+| `ajuda` | O que a IA pode fazer e o que só a pessoa faz na mesa (como o botão Desfazer). |
+| `desfazer` | Volta a última jogada da IA (até 10, uma por chamada), só se a mesa não gravou nada depois. |
 | `ler_carta`, `buscar_no_grimorio`, `olhar_topo` | Ler uma carta pública, procurar e olhar o topo do próprio grimório (só quando um efeito mandar). |
 | `comprar` | Compra do topo do grimório. |
 | `jogar_carta` | Da mão (ou do comandante) para o campo, a pilha (com alvo opcional) ou o cemitério. |
@@ -107,6 +110,8 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 
 `enviar_para_mesa` muda só o **controlador**: a carta guarda o dono (`donoOriginal`) e, ao sair do campo, vai às zonas dele. O comandante do oponente pode voltar do cemitério/exílio à zona de comando com `mover_carta`. `jogar_carta` aceita `entra_virada`.
 | `mensagem` | Texto curto no painel da mesa. |
+
+**Mão secreta.** As instruções, as descrições das ferramentas e as respostas com cartas ocultas pedem à IA que não cite no chat os nomes das cartas da mão ou do grimório. É um pedido ao modelo, não uma trava: os nomes continuam visíveis nos detalhes da chamada de ferramenta, no chat.
 
 Cada jogada é aplicada numa cópia do estado e só é gravada se for válida: uma jogada recusada (carta que não existe, carta da mão do oponente, passar a vez fora da vez…) não muda nada.
 

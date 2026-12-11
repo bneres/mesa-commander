@@ -83,8 +83,9 @@ describe('ver_mesa e ver_minha_mao', () => {
   it('ver_minha_mao traz o texto das cartas', async () => {
     const { cliente } = await novaPartida('minha-mao');
     const r = await chamar(cliente, 'ver_minha_mao');
-    expect(r.json).toHaveLength(5);
-    expect(r.json.find((c: any) => c.nome === 'Lightning Bolt')).toMatchObject({ custo: '{R}', tipo: 'Instant', texto: expect.stringContaining('3 damage') });
+    expect(r.json.segredo).toMatch(/oculta/);
+    expect(r.json.mao).toHaveLength(5);
+    expect(r.json.mao.find((c: any) => c.nome === 'Lightning Bolt')).toMatchObject({ custo: '{R}', tipo: 'Instant', texto: expect.stringContaining('3 damage') });
   });
 });
 
@@ -215,7 +216,7 @@ describe('jogadas', () => {
   it('mulligan, buscar no grimorio e olhar o topo', async () => {
     const { cliente } = await novaPartida('busca');
     expect((await chamar(cliente, 'buscar_no_grimorio', { texto: 'sol' })).json.cartas.map((c: any) => c.nome)).toEqual(['Sol Ring']);
-    expect((await chamar(cliente, 'olhar_topo', { quantidade: 2 })).json).toHaveLength(2);
+    expect((await chamar(cliente, 'olhar_topo', { quantidade: 2 })).json.cartas).toHaveLength(2);
     const m = await chamar(cliente, 'mulligan');
     expect(m.json.compradas).toHaveLength(7);
   });
@@ -365,4 +366,47 @@ describe('menos chamadas: resumo, ver_mesa desde e executar_acoes', () => {
     expect(ruim.texto).toMatch(/Ação 1 \(ajustar_vida\): parâmetros inválidos/);
   });
 });
+});
+
+describe('segredo, historico, ajuda e desfazer', () => {
+  it('respostas com cartas ocultas lembram do segredo', async () => {
+    const { cliente } = await novaPartida('segredo');
+    expect((await chamar(cliente, 'comprar', { quantidade: 1 })).json.segredo).toMatch(/oculta/);
+    expect(cliente.getInstructions()!.indexOf('SEGREDO')).toBeLessThan(300);
+    expect((await chamar(cliente, 'ajuda')).texto).toMatch(/Desfazer/);
+  });
+
+  it('ver_mesa traz em ordem o que a pessoa fez desde a ultima jogada da IA', async () => {
+    const { segredo, cliente } = await novaPartida('desde-jogada');
+    await chamar(cliente, 'ajustar_vida', { jogador: 'eu', delta: -1 });
+    const base = await estadoAtual(segredo);
+    const novos = Array.from({ length: 15 }, (_, i) => '10:00 · T1 · Bielan: acao ' + (15 - i));
+    base.estado.log = [...novos, ...base.estado.log];
+    await gravarEstado(segredo, base.revisao, base.estado);
+    await chamar(cliente, 'mensagem', { texto: 'vi' });
+    const desde = (await chamar(cliente, 'ver_mesa')).json.desdeSuaUltimaJogada as string[];
+    expect(desde).toHaveLength(16);
+    expect(desde[0]).toBe('T1 · Bielan: acao 1');
+    expect(desde[14]).toBe('T1 · Bielan: acao 15');
+    const hist = (await chamar(cliente, 'ver_historico', { quantidade: 2 })).json as string[];
+    expect(hist[1]).toContain('disse: vi');
+  });
+
+  it('desfazer volta a jogada da IA, mas nao depois que a pessoa mexe', async () => {
+    const { segredo, cliente } = await novaPartida('desfazer');
+    const antes = (await estadoAtual(segredo)).estado;
+    expect((await chamar(cliente, 'desfazer')).erro).toBe(true);
+    await chamar(cliente, 'comprar', { quantidade: 2 });
+    await chamar(cliente, 'mensagem', { texto: 'ops' });
+    const r = await chamar(cliente, 'desfazer');
+    expect(r.erro, r.texto).toBe(false);
+    const e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores).toEqual(antes.jogadores);
+    expect(e.mensagens).toHaveLength(1);
+    expect(e.log[0]).toContain('desfez');
+    await chamar(cliente, 'ajustar_vida', { jogador: 'eu', delta: -1 });
+    const base = await estadoAtual(segredo);
+    await gravarEstado(segredo, base.revisao, base.estado);
+    expect((await chamar(cliente, 'desfazer')).erro).toBe(true);
+  });
 });

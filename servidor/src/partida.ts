@@ -6,12 +6,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { criarServidorMcp, type ApiPartida } from './ferramentas';
-import { ErroJogo, filtrarCartas, relogio, validarEstado } from './logica';
+import { criarAtor, ErroJogo, filtrarCartas, indiceDaIA, registrar, relogio, resumoMesa, validarEstado } from './logica';
 import type { Cartas, CartaInfo, Env, Estado, Mesa } from './tipos';
 
 interface Meta { revisao: number; criadaEm: number; atualizadoEm: number }
 interface Cliente { escritor: WritableStreamDefaultWriter<Uint8Array>; relogio: ReturnType<typeof setInterval>; limite: ReturnType<typeof setTimeout> }
 
+// Jogadas da IA que dá para desfazer. O histórico e os recados não voltam atrás: ficam fora da foto.
+const MAX_DESFAZER = 10;
+const foto = (e: Estado): Estado => ({ ...e, log: [], mensagens: [] });
 const TRINTA_DIAS = 30 * 24 * 3600 * 1000;
 const MAX_CORPO = 2 * 1024 * 1024; // 2 MB: sobra para duas listas de 100 cartas com o cache do Scryfall
 const SSE_MAX_MS = 5 * 60 * 1000; // a conexão de eventos é renovada a cada 5 min (o navegador reconecta sozinho)
@@ -25,6 +28,8 @@ export class Partida extends DurableObject<Env> {
   private meta: Meta = { revisao: 0, criadaEm: 0, atualizadoEm: 0 };
   private estado: Estado | null = null;
   private cartas: Cartas = {};
+  // fotos de antes de cada jogada da IA; qualquer gravação da mesa esvazia a lista
+  private anteriores: Estado[] = [];
   private clientes = new Set<Cliente>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -34,6 +39,7 @@ export class Partida extends DurableObject<Env> {
       const [meta, estado] = await Promise.all([ctx.storage.get<Meta>('meta'), ctx.storage.get<Estado>('estado')]);
       if (meta) this.meta = meta;
       if (estado) this.estado = estado;
+      this.anteriores = (await ctx.storage.get<Estado[]>('anteriores')) ?? [];
       const guardadas = await ctx.storage.list<CartaInfo>({ prefix: 'c:' });
       for (const [k, v] of guardadas) this.cartas[k.slice(2)] = v;
     });
@@ -63,7 +69,7 @@ export class Partida extends DurableObject<Env> {
 
   // Grava estado, revisão e as cartas novas; renova o prazo de 30 dias sem uso.
   private async persistir(idsNovos: string[] = []) {
-    const lote: Record<string, unknown> = { meta: this.meta, estado: this.estado };
+    const lote: Record<string, unknown> = { meta: this.meta, estado: this.estado, anteriores: this.anteriores };
     // o armazenamento aceita até 128 chaves por gravação
     const primeiros = idsNovos.slice(0, 120);
     for (const id of primeiros) lote['c:' + id] = this.cartas[id];
@@ -90,7 +96,7 @@ export class Partida extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.deleteAlarm();
     this.meta = { revisao: 0, criadaEm: 0, atualizadoEm: 0 };
-    this.estado = null; this.cartas = {};
+    this.estado = null; this.cartas = {}; this.anteriores = [];
   }
 
   // Passados 30 dias sem uso, a partida é apagada (o plano grátis tem limite de armazenamento).
@@ -130,6 +136,7 @@ export class Partida extends DurableObject<Env> {
     const idsNovos = Object.keys(novas);
     Object.assign(this.cartas, novas);
     this.estado = corpo.estado as Estado;
+    this.anteriores = []; // a pessoa mexeu: a IA não pode mais desfazer o que fez antes
     const agora = Date.now();
     this.meta = { revisao: this.meta.revisao + 1, criadaEm: this.meta.criadaEm || agora, atualizadoEm: agora };
     await this.persistir(idsNovos);
@@ -166,12 +173,28 @@ export class Partida extends DurableObject<Env> {
         // trabalha numa cópia: se a jogada der erro, o estado verdadeiro não muda
         const rascunho = structuredClone(this.estado);
         const resultado = fn({ estado: rascunho, cartas: this.cartas }, this.meta.revisao + 1);
+        const antes = foto(this.estado);
+        // só um recado não é jogada a desfazer
+        if (JSON.stringify(antes) !== JSON.stringify(foto(rascunho))) {
+          this.anteriores = [...this.anteriores, antes].slice(-MAX_DESFAZER);
+        }
         this.estado = rascunho;
         const agora = Date.now();
         this.meta = { ...this.meta, revisao: this.meta.revisao + 1, atualizadoEm: agora };
         await this.persistir();
         this.avisar('claude');
         return resultado;
+      },
+      desfazer: async () => {
+        const anterior = this.anteriores.at(-1);
+        if (!anterior || !this.estado) throw new ErroJogo('Não há jogada sua para desfazer: ou você ainda não jogou, ou a pessoa mexeu na mesa depois. Peça que ela toque em "Desfazer" na mesa.');
+        this.anteriores = this.anteriores.slice(0, -1);
+        this.estado = { ...anterior, log: [...this.estado.log], mensagens: this.estado.mensagens };
+        registrar(this.estado, criarAtor(this.estado).autor, 'desfez a própria última jogada');
+        this.meta = { ...this.meta, revisao: this.meta.revisao + 1, atualizadoEm: Date.now() };
+        await this.persistir();
+        this.avisar('claude');
+        return 'Jogada desfeita.\n[mesa] ' + resumoMesa({ estado: this.estado, cartas: this.cartas }, indiceDaIA(this.estado), this.meta.revisao);
       }
     };
   }

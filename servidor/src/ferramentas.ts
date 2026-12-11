@@ -16,28 +16,46 @@ export interface ApiPartida {
   ler(): Promise<{ estado: Estado | null; cartas: Cartas; revisao: number }>;
   // Aplica uma jogada numa cópia do estado. Se fn lançar erro, nada é gravado.
   mutar<T>(fn: (m: Mesa, revisao: number) => T): Promise<T>;
+  // Volta a última jogada da IA, se a mesa não gravou nada depois dela.
+  desfazer(): Promise<string>;
 }
 
-const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) contra uma pessoa, numa mesa virtual. Você controla o jogador marcado como Claude; a pessoa mexe nas próprias cartas na mesa dela, e vocês conversam pelo chat.
+// O essencial vem primeiro: há clientes que cortam as instruções longas pelo meio.
+const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) contra uma pessoa, numa mesa virtual, como o jogador da IA (marcado como Claude na mesa).
 
-Como funciona: comece sempre com ver_mesa (e ver_minha_mao para ler o texto das suas cartas). A mesa NÃO aplica regras nem controla mana: você segue as regras oficiais, paga os custos virando terrenos com "virar" e acompanha a mana que tem. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Para gastar menos: cada jogada já devolve um resumo da mesa em [mesa], então use ver_mesa só no começo e quando a pessoa puder ter mexido (passe desde=revisão, e se nada mudou a resposta é curta); junte várias jogadas seguidas numa chamada de executar_acoes. Refira-se às cartas sempre pelo uid.
+SEMPRE:
+1. SEGREDO: nunca escreva no chat nem em "mensagem" os nomes das cartas da sua mão ou do seu grimório, nem o que comprou ou pretende jogar. Diga só a quantidade ("comprei 1"). Cite uma carta apenas quando ela for jogada, descartada ou revelada.
+2. Antes de agir, chame ver_mesa e leia desdeSuaUltimaJogada: é o histórico do que a pessoa fez.
+3. Errou? Use desfazer. Se a pessoa já mexeu depois, peça que ela toque em "Desfazer" na mesa.
+4. A mesa NÃO aplica regras nem controla mana: siga as regras oficiais e pague custos virando terrenos com "virar".
+5. Não olhe o seu grimório sem um efeito mandar.
+Em dúvida sobre o que dá para fazer, chame ajuda.
 
-Jogadas: permanentes vão da mão para o campo com jogar_carta (destino "campo"). Mágicas que dão chance de resposta vão para a "pilha" com jogar_carta (destino "pilha", com alvo); quando resolverem, leve a carta ao campo ou ao cemitério com mover_carta. Para o seu comandante, use jogar_carta a partir da zona de comando (o imposto de +2 por conjuração já é contado). Revelar da mão: revelar_carta. Passar permanente a outro jogador: enviar_para_mesa. Radiação, Anel, bênção da cidade e monarca: status. Equipar e auras: anexar (a mesa mostra a carta junto da outra). Fichas: criar_ficha com o nome oficial em inglês (Treasure, Food, Clue, Soldier...): a ficha real é buscada no Scryfall e aparece na mesa com tipo, texto e imagem. Marcadores: marcadores. Vida: ajustar_vida; dano de combate de comandante: dano_comandante (não registre o mesmo dano nas duas).
+SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. No combate, vire os atacantes, pergunte no chat como a pessoa bloqueia e resolva o dano. Na vez dela, só aja quando ela falar com você.
+INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
+CARTAS: permanentes vão com jogar_carta ao "campo"; mágicas que permitem resposta, à "pilha" e depois resolver_pilha. Fichas: nome oficial em inglês. Refira-se às cartas pelo uid.
+Economize: junte jogadas em executar_acoes e use ver_mesa com desde. Fale em português do Brasil, jogue para ganhar e sem trapacear.
 
-O que é oculto: do oponente você só vê quantas cartas ele tem na mão e no grimório. Não olhe o seu grimório a não ser quando um efeito mandar (buscar_no_grimorio, olhar_topo).
+FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem, desfazer, executar_acoes.`;
 
-A sua vez: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7 e passar_vez. Use passar_fase para marcar a etapa do turno. No combate, declare os atacantes virando-os e pergunte à pessoa, no chat, como ela bloqueia; depois resolva o dano você mesmo. Na vez da pessoa, só aja quando ela falar com você (bloqueios, respostas).
+// Acompanha toda resposta com cartas ocultas: o lembrete chega junto com os nomes.
+const SEGREDO = 'Informação oculta: não diga no chat nem no painel os nomes destas cartas; só a quantidade.';
 
-Início da partida: veja ver_mesa (decisaoDaMao); faça mulligan se quiser e termine com ficar_com_a_mao. No fim do turno da pessoa, se ver_mesa mostrar "prioridade", responda se quiser e chame passar_prioridade. Mágica na pilha que resolve: resolver_pilha. Escolhas de entrada: anotar. P/R diferente do impresso: definir_pt. A carta roubada (enviar_para_mesa) sempre volta às zonas do dono.
-
-FERRAMENTAS DISPONÍVEIS
-- Ler: ver_mesa, ver_minha_mao, ler_carta, buscar_no_grimorio, olhar_topo.
-- Cartas: comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar.
+const AJUDA = `O QUE VOCÊ PODE FAZER (ferramentas)
+- Ler: ver_mesa, ver_minha_mao, ver_historico, ler_carta; buscar_no_grimorio e olhar_topo só quando um efeito mandar.
+- Cartas: comprar, jogar_carta, mover_carta (entre as suas zonas), resolver_pilha, virar, desvirar, revelar_carta, enviar_para_mesa, anexar (equipamentos e auras), transformar, embaralhar, triturar, revelar_topo, revelar_ate.
+- Na carta: marcadores, definir_pt (força/resistência), anotar (nota visível), criar_ficha.
 - Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
-- Partida: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem.
-- Várias jogadas de uma vez: executar_acoes (aceita quase todas as acima; tudo ou nada).
+- Turno: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem (recado no painel).
+- Corrigir erro: desfazer (a sua última jogada, uma por chamada, só se a pessoa não mexeu depois). Avise a pessoa; não use para voltar atrás de uma escolha depois de ver cartas novas.
 
-Use "mensagem" para escrever uma frase curta no painel da mesa (o que está fazendo, uma pergunta). Fale em português do Brasil, jogue para ganhar e sem trapacear.`;
+O QUE SÓ A PESSOA FAZ NA MESA (peça quando precisar)
+- "Desfazer" (topo da tela): volta passos, inclusive jogadas suas.
+- "Histórico": mostra tudo o que aconteceu.
+- Corrigir à mão cartas e contadores dos dois lados (tocando na carta: "Mover para", "Marcadores" etc.).
+- "Começar partida", "Nova partida", "Salvar / carregar" e "Online".
+
+A mesa não aplica regras nem mana: quem confere são vocês dois.`;
 
 type Forma = z.ZodRawShape;
 
@@ -94,19 +112,29 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
 
   /* ----- Leitura ----- */
   ferramenta('ver_mesa', 'Ver a mesa',
-    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez, a etapa do turno e os últimos eventos. Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
+    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez e a etapa do turno. LEIA desdeSuaUltimaJogada antes de agir: é o histórico, em ordem, de tudo o que a pessoa fez desde a sua última jogada. Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
     {
       com_texto: z.boolean().optional().describe('true para incluir o texto das cartas (gasta mais). Por padrão vem só nome, custo, tipo e força/resistência.'),
       desde: z.number().int().optional().describe('Número da última revisão que você viu (vem em "revisão" no [mesa] de cada jogada e em ver_mesa). Se nada mudou desde então, a resposta é curtíssima.')
     },
     { leitura: true },
     ({ com_texto, desde }) => leitura((m, ji, revisao) =>
-      desde === revisao ? { igual: true, revisao, aviso: 'Nada mudou na mesa desde essa revisão.' } : { revisao, ...L.visaoParaIA(m, ji, !!com_texto) }));
+      desde === revisao ? { igual: true, revisao, aviso: 'Nada mudou na mesa desde essa revisão.' } : { segredo: SEGREDO, revisao, ...L.visaoParaIA(m, ji, !!com_texto) }));
+
+  ferramenta('ver_historico', 'Ver o histórico da partida',
+    'Lê o histórico (log) da mesa em ordem cronológica: jogadas dos dois, vida, compras, turnos e recados. Use quando tiver dúvida sobre o que já aconteceu.',
+    { quantidade: z.number().int().min(1).max(200).default(40).describe('Quantos eventos mais recentes (padrão 40, máximo 200).') },
+    { leitura: true },
+    ({ quantidade }) => leitura(m => L.verHistorico(m, quantidade ?? 40)));
+
+  ferramenta('ajuda', 'O que dá para fazer na mesa',
+    'Lista tudo o que você pode fazer com as ferramentas e o que só a pessoa faz na mesa (como o botão Desfazer). Consulte quando estiver em dúvida se algo é possível.',
+    {}, { leitura: true }, async () => AJUDA);
 
   ferramenta('ver_minha_mao', 'Ver a minha mão',
-    'Mostra as cartas da sua mão com custo, tipo, força/resistência e o texto completo de cada uma. O oponente não vê a sua mão.',
+    'Mostra as cartas da sua mão com custo, tipo, força/resistência e o texto completo de cada uma. A mão é secreta: o oponente não a vê e você não deve citar os nomes no chat.',
     {}, { leitura: true },
-    () => leitura((m, ji) => m.estado.jogadores[ji].zonas.mao.map(x => L.cartaParaIA(m, m.estado.jogadores[ji], x, true))));
+    () => leitura((m, ji) => ({ segredo: SEGREDO, mao: m.estado.jogadores[ji].zonas.mao.map(x => L.cartaParaIA(m, m.estado.jogadores[ji], x, true)) })));
 
   ferramenta('ler_carta', 'Ler uma carta',
     'Lê o texto completo (oracle) de uma carta pelo uid: as suas, ou as cartas públicas do oponente (campo, comando, cemitério, exílio, pilha).',
@@ -116,21 +144,21 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   ferramenta('buscar_no_grimorio', 'Buscar no meu grimório',
     'Procura cartas no SEU grimório pelo nome ou tipo (texto vazio lista tudo). Use só quando um efeito mandar procurar; depois leve a carta escolhida com mover_carta e embaralhe se o efeito pedir.',
     { texto: z.string().describe('Parte do nome ou do tipo. Vazio lista tudo.') }, { leitura: true },
-    ({ texto }) => leitura((m, ji) => L.buscarNoGrimorio(m, ji, texto)));
+    ({ texto }) => leitura((m, ji) => ({ segredo: SEGREDO, ...L.buscarNoGrimorio(m, ji, texto) })));
 
   ferramenta('olhar_topo', 'Olhar o topo do grimório',
     'Olha as N cartas do topo do SEU grimório, quando um efeito permitir (vidência, olhar o topo).',
     { quantidade: z.number().int().min(1).max(20) }, { leitura: true },
-    ({ quantidade }) => leitura((m, ji) => L.olharTopo(m, ji, quantidade)));
+    ({ quantidade }) => leitura((m, ji) => ({ segredo: SEGREDO, cartas: L.olharTopo(m, ji, quantidade) })));
 
   /* ----- Jogadas ----- */
   ferramenta('comprar', 'Comprar cartas',
-    'Compra cartas do topo do seu grimório para a sua mão e mostra quais vieram.',
+    'Compra cartas do topo do seu grimório para a sua mão e mostra quais vieram. O que veio é secreto: diga no chat só quantas comprou.',
     {
       quantidade: z.number().int().min(1).max(20).default(1).describe('Quantas cartas comprar (padrão 1).'),
       efeito: z.boolean().default(false).describe('true quando a compra vem de um efeito de carta (e não da etapa de compra). Quem começa não compra no turno 1: sem efeito=true a mesa recusa.')
     }, {},
-    ({ quantidade, efeito }) => jogada((m, a) => L.comprar(m, a, quantidade ?? 1, efeito ?? false)));
+    ({ quantidade, efeito }) => jogada((m, a) => ({ segredo: SEGREDO, ...L.comprar(m, a, quantidade ?? 1, efeito ?? false) })));
 
   ferramenta('revelar_ate', 'Revelar o grimório até achar um tipo',
     '"Revele até revelar X" (Jhoira, Nissa, Jace −3...): revela do topo do grimório até achar `quantidade` do tipo, sem passar pela mão (não use comprar). destino_achadas/destino_resto já movem as cartas (resto no fundo: ordem aleatória); sem eles ficam no topo.',
@@ -253,7 +281,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   ferramenta('mulligan', 'Fazer mulligan',
     'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. O primeiro mulligan é grátis; a partir do segundo, mande uma carta por mulligan extra para o fundo (mover_carta, destino "fundo"). Depois, ficar_com_a_mao.',
     {}, {},
-    () => jogada((m, a) => L.mulligan(m, a)));
+    () => jogada((m, a) => ({ segredo: SEGREDO, ...L.mulligan(m, a) })));
 
   ferramenta('ficar_com_a_mao', 'Ficar com a mão (fim do mulligan)',
     'Diz que você ficou com a mão atual. A mesa mostra à pessoa se você já decidiu; ver_mesa mostra se ela já decidiu (decisaoDaMao). Comece a jogar só quando os dois tiverem decidido.',
@@ -296,6 +324,11 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     'Escreve um texto curto (até 500 caracteres) no painel da mesa, que a pessoa lê na hora: o que você vai fazer, uma pergunta de bloqueio, um comentário. Não substitui a conversa no chat.',
     { texto: z.string().min(1).max(500) }, {},
     ({ texto }) => jogada((m, a) => L.mensagem(m, a, texto), { exigeJogo: false }));
+
+  ferramenta('desfazer', 'Desfazer a minha última jogada',
+    'Volta a sua última jogada (um executar_acoes inteiro conta como uma). Só funciona se a pessoa não mexeu na mesa depois; chame de novo para voltar mais uma. Serve para corrigir erro: avise a pessoa.',
+    {}, {},
+    () => api.desfazer());
 
   /* ----- Várias jogadas de uma vez ----- */
   // Cada ação usa os mesmos parâmetros da ferramenta de mesmo nome. Tudo ou nada: se uma falhar, nenhuma é aplicada.
@@ -354,7 +387,8 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
             throw e;
           }
         });
-        return { resultados, mesa: L.resumoMesa(m, ator.ji, revisao) };
+        const oculto = prontas.some(p => p.nome === 'comprar') ? { segredo: SEGREDO } : {};
+        return { ...oculto, resultados, mesa: L.resumoMesa(m, ator.ji, revisao) };
       });
     });
 
