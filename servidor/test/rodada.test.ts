@@ -202,16 +202,16 @@ describe('jogar_carta entrando virada', () => {
   });
 });
 
-describe('milhar e revelar_topo', () => {
+describe('triturar e revelar_topo', () => {
   const topoNomes = (n: number) => claude().zonas.grimorio.slice(0, n).map(x => L.nomeDe(m, x));
-  it('milhar manda o topo ao cemiterio (ou exilio) na ordem', () => {
+  it('triturar manda o topo ao cemiterio (ou exilio) na ordem', () => {
     const esperado = topoNomes(2);
-    const r = L.milhar(m, ator, 2);
-    expect(r.milhadas.map(x => x.nome)).toEqual(esperado);
+    const r = L.triturar(m, ator, 2);
+    expect(r.trituradas.map(x => x.nome)).toEqual(esperado);
     expect(claude().zonas.cemiterio).toHaveLength(2);
-    L.milhar(m, ator, 1, 'exilio');
+    L.triturar(m, ator, 1, 'exilio');
     expect(claude().zonas.exilio).toHaveLength(1);
-    expect(L.milhar(m, ator, 50)).toHaveProperty('aviso');
+    expect(L.triturar(m, ator, 50)).toHaveProperty('aviso');
     expect(claude().zonas.grimorio).toHaveLength(0);
   });
   it('revelar_topo so revela e deixa no topo; com escolhidas, pega e manda o resto', () => {

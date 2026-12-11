@@ -481,16 +481,16 @@ export function revelarAte(m: Mesa, ator: Ator, tipo: string, quantidade: number
   };
 }
 
-// "Mile X cartas": as X do topo do grimório vão para o cemitério (ou o exílio), de cima para baixo.
-export function milhar(m: Mesa, ator: Ator, quantidade: number, destino: 'cemiterio' | 'exilio' = 'cemiterio') {
+// "Mill X cartas": as X do topo do grimório vão para o cemitério (ou o exílio), de cima para baixo.
+export function triturar(m: Mesa, ator: Ator, quantidade: number, destino: 'cemiterio' | 'exilio' = 'cemiterio') {
   const jog = m.estado.jogadores[ator.ji];
   if (jog.maoOculta) throw new ErroJogo('Este jogador tem mão oculta; mova as cartas à mão.');
   const n = limitar(quantidade, 1, 50);
   const topo = jog.zonas.grimorio.slice(0, n);
   topo.forEach(x => moverInterno(m, achar(m.estado, x.uid)!, destino));
   const nomes = topo.map(x => nomeDe(m, x));
-  registrar(m.estado, ator.autor, `milou ${topo.length} carta(s) para ${ZONAS[destino].toLowerCase()}: ${nomes.join(', ') || '(grimório vazio)'}`);
-  return { milhadas: topo.map(x => ({ uid: x.uid, nome: nomeDe(m, x), tipo: cartaDe(m, x)?.tipo || x.ficha?.tipo || '' })),
+  registrar(m.estado, ator.autor, `triturou ${topo.length} carta(s) para ${ZONAS[destino].toLowerCase()}: ${nomes.join(', ') || '(grimório vazio)'}`);
+  return { trituradas: topo.map(x => ({ uid: x.uid, nome: nomeDe(m, x), tipo: cartaDe(m, x)?.tipo || x.ficha?.tipo || '' })),
     ...(topo.length < n ? { aviso: `O grimório acabou: só ${topo.length} de ${n} carta(s).` } : {}) };
 }
 

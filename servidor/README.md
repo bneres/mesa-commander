@@ -99,7 +99,7 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `anexar` | Anexa um equipamento ou aura seu a outra permanente do campo (sem `alvo_uid`, desanexa). `ver_mesa` mostra `anexadaA` e `anexos`. |
 | `transformar`, `embaralhar` | Cartas e fichas de duas faces (Incubator // Phyrexian) e embaralhar. |
 | `mulligan`, `ficar_com_a_mao` | Etapa de mulligan: o primeiro é grátis, os seguintes mandam cartas ao fundo; `ver_mesa` mostra se a pessoa já decidiu (`decisaoDaMao`). |
-| `milhar`, `revelar_topo` | Milhar X cartas (topo → cemitério/exílio) e revelar as X do topo escolhendo quais vão para a mão etc. ("revele 5 e coloque 2 na mão"). |
+| `triturar`, `revelar_topo` | Triturar X cartas (topo → cemitério/exílio) e revelar as X do topo escolhendo quais vão para a mão etc. ("revele 5 e coloque 2 na mão"). |
 | `resolver_pilha` | Resolve a mágica do topo (ou a do `uid`): permanente vai ao campo, o resto ao cemitério do dono. |
 | `anotar`, `definir_pt` | Nota em destaque na carta (escolhas feitas ao entrar) e P/R manual (base e modificador, somados aos marcadores +1/+1). |
 | `passar_fase`, `passar_vez` | Etapa do turno (informativa) e passar a vez. `turno` conta o turno de cada jogador (T1, T2, T3...) e a vez nova começa em "desvirar". |

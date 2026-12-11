@@ -839,7 +839,7 @@ function htmlJogador(ji) {
         <button data-a="desvirarTudo" data-j="${ji}">Desvirar tudo</button>
         <button data-a="buscar" data-j="${ji}">${jog.maoOculta ? 'Jogar carta' : 'Buscar no grimório'}</button>
         <button data-a="ficha" data-j="${ji}">Criar ficha</button>
-        ${jog.maoOculta ? '' : `<button data-a="topo" data-j="${ji}">Milhar / revelar topo</button><button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
+        ${jog.maoOculta ? '' : `<button data-a="topo" data-j="${ji}">Triturar / revelar topo</button><button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
       </div>
     </div>
     <div class="campo">
@@ -993,13 +993,13 @@ function casaComTipo(inst, criterio) {
   const tipo = norm(inst.ficha?.tipo || cartaDe(inst)?.tipo || '');
   return neg ? !tipo.includes(alvo) : tipo.includes(alvo);
 }
-// Milhar (topo -> cemitério/exílio) ou revelar as X do topo e escolher quais vão para a mão etc.
+// Triturar (topo -> cemitério/exílio) ou revelar as X do topo e escolher quais vão para a mão etc.
 let topoRev = null; // { ji, uids } cartas reveladas que ainda estão no grimório
 function modalTopo(ji) {
   abrirModal(`<h3><span>Topo do grimório (${esc(J(ji).nome)})</span>${btFechar}</h3>
-    <p class="sutil">Milhar manda as cartas do topo ao cemitério. Revelar mostra as cartas (vai ao histórico) e deixa você escolher o destino de cada uma. Ex.: revele 5 e coloque 2 na mão.</p>
+    <p class="sutil">Triturar manda as cartas do topo ao cemitério. Revelar mostra as cartas (vai ao histórico) e deixa você escolher o destino de cada uma. Ex.: revele 5 e coloque 2 na mão.</p>
     <div class="form"><label>Quantas cartas<input id="tpQtd" type="number" min="1" max="30" value="1"></label></div>
-    <div class="acoes"><button data-a="milharIr" data-j="${ji}" data-d="cemiterio">Milhar (cemitério)</button><button data-a="milharIr" data-j="${ji}" data-d="exilio">Exilar do topo</button><button class="pri" data-a="revelarTopoIr" data-j="${ji}">Revelar</button></div>`);
+    <div class="acoes"><button data-a="triturarIr" data-j="${ji}" data-d="cemiterio">Triturar (cemitério)</button><button data-a="triturarIr" data-j="${ji}" data-d="exilio">Exilar do topo</button><button class="pri" data-a="revelarTopoIr" data-j="${ji}">Revelar</button></div>`);
 }
 function modalTopoReveladas() {
   const jog = J(topoRev.ji);
@@ -1917,10 +1917,10 @@ const acoes = {
   buscar: d => modalBusca(+d.j),
   revelarAte: d => modalRevelarAte(+d.j),
   topo: d => modalTopo(+d.j),
-  milharIr: d => {
+  triturarIr: d => {
     const ji = +d.j, jog = J(ji), n = Math.max(1, Math.min(50, +$('#tpQtd').value || 1));
     const top = jog.zonas.grimorio.slice(0, n);
-    agir(() => { top.forEach(x => mover(ji, x.uid, d.d)); }, `${jog.nome} milou ${top.length} carta(s) para ${d.d === 'exilio' ? 'o exílio' : 'o cemitério'}: ${top.map(nomeDe).join(', ') || '—'}`);
+    agir(() => { top.forEach(x => mover(ji, x.uid, d.d)); }, `${jog.nome} triturou ${top.length} carta(s) para ${d.d === 'exilio' ? 'o exílio' : 'o cemitério'}: ${top.map(nomeDe).join(', ') || '—'}`);
     fecharModal();
   },
   revelarTopoIr: d => {

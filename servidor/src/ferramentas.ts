@@ -32,7 +32,7 @@ Início da partida: veja ver_mesa (decisaoDaMao); faça mulligan se quiser e ter
 
 FERRAMENTAS DISPONÍVEIS
 - Ler: ver_mesa, ver_minha_mao, ler_carta, buscar_no_grimorio, olhar_topo.
-- Cartas: comprar, milhar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar.
+- Cartas: comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar.
 - Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
 - Partida: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem.
 - Várias jogadas de uma vez: executar_acoes (aceita quase todas as acima; tudo ou nada).
@@ -142,10 +142,10 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     }, {},
     ({ tipo, quantidade, destino_achadas, destino_resto }) => jogada((m, a) => L.revelarAte(m, a, tipo, quantidade ?? 1, destino_achadas, destino_resto)));
 
-  ferramenta('milhar', 'Milhar cartas',
-    '"Mile X cartas": manda as X cartas do topo do seu grimório para o cemitério (ou o exílio) e mostra quais foram. Não passa pela mão.',
+  ferramenta('triturar', 'Triturar cartas (mill)',
+    '"Mill X cartas": manda as X cartas do topo do seu grimório para o cemitério (ou o exílio) e mostra quais foram. Não passa pela mão.',
     { quantidade: z.number().int().min(1).max(50), destino: z.enum(['cemiterio', 'exilio']).default('cemiterio') }, {},
-    ({ quantidade, destino }) => jogada((m, a) => L.milhar(m, a, quantidade, destino ?? 'cemiterio')));
+    ({ quantidade, destino }) => jogada((m, a) => L.triturar(m, a, quantidade, destino ?? 'cemiterio')));
 
   ferramenta('revelar_topo', 'Revelar as cartas do topo',
     '"Revele as X cartas do topo" (ex.: revele 5 e coloque 2 na mão): revela X cartas do topo do grimório (todos veem, vai ao histórico). Para já escolher: escolhidas = uids entre as reveladas (vão para destino_escolhidas, padrão mão) e destino_resto para as demais (fundo = ordem aleatória). Sem escolhidas, só revela (as cartas ficam no topo): depois leve cada uma com mover_carta. Para olhar sem revelar, use olhar_topo.',
@@ -316,7 +316,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     transformar: { forma: z.object({ uid }), roda: (m, a, x) => L.transformar(m, a, x.uid) },
     enviar_para_mesa: { forma: z.object({ uid, para: z.enum(['eu', 'oponente']) }), roda: (m, a, x) => L.enviarParaMesa(m, a, x.uid, x.para) },
     revelar_carta: { forma: z.object({ uid, revelar: z.boolean().optional() }), roda: (m, a, x) => L.revelarCarta(m, a, x.uid, x.revelar ?? true) },
-    milhar: { forma: z.object({ quantidade: z.number().int().min(1).max(50), destino: z.enum(['cemiterio', 'exilio']).optional() }), roda: (m, a, x) => L.milhar(m, a, x.quantidade, x.destino ?? 'cemiterio') },
+    triturar: { forma: z.object({ quantidade: z.number().int().min(1).max(50), destino: z.enum(['cemiterio', 'exilio']).optional() }), roda: (m, a, x) => L.triturar(m, a, x.quantidade, x.destino ?? 'cemiterio') },
     revelar_topo: { forma: z.object({ quantidade: z.number().int().min(1).max(30), escolhidas: z.array(uid).max(30).optional(), destino_escolhidas: z.enum(['mao', 'campo', 'cemiterio', 'exilio', 'topo', 'fundo']).optional(), destino_resto: z.enum(['fundo', 'cemiterio', 'exilio', 'mao', 'topo']).optional() }),
       roda: (m, a, x) => L.revelarTopo(m, a, x.quantidade, x.escolhidas ?? [], x.destino_escolhidas ?? 'mao', x.destino_resto) },
     revelar_ate: { forma: z.object({ tipo: z.string().min(1).max(30), quantidade: z.number().int().min(1).max(10).optional(), destino_achadas: z.enum(['mao', 'campo', 'cemiterio', 'exilio', 'topo', 'fundo']).optional(), destino_resto: z.enum(['fundo', 'cemiterio', 'exilio', 'mao']).optional() }),
