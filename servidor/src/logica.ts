@@ -481,6 +481,45 @@ export function revelarAte(m: Mesa, ator: Ator, tipo: string, quantidade: number
   };
 }
 
+// "Mile X cartas": as X do topo do grimório vão para o cemitério (ou o exílio), de cima para baixo.
+export function milhar(m: Mesa, ator: Ator, quantidade: number, destino: 'cemiterio' | 'exilio' = 'cemiterio') {
+  const jog = m.estado.jogadores[ator.ji];
+  if (jog.maoOculta) throw new ErroJogo('Este jogador tem mão oculta; mova as cartas à mão.');
+  const n = limitar(quantidade, 1, 50);
+  const topo = jog.zonas.grimorio.slice(0, n);
+  topo.forEach(x => moverInterno(m, achar(m.estado, x.uid)!, destino));
+  const nomes = topo.map(x => nomeDe(m, x));
+  registrar(m.estado, ator.autor, `milou ${topo.length} carta(s) para ${ZONAS[destino].toLowerCase()}: ${nomes.join(', ') || '(grimório vazio)'}`);
+  return { milhadas: topo.map(x => ({ uid: x.uid, nome: nomeDe(m, x), tipo: cartaDe(m, x)?.tipo || x.ficha?.tipo || '' })),
+    ...(topo.length < n ? { aviso: `O grimório acabou: só ${topo.length} de ${n} carta(s).` } : {}) };
+}
+
+// "Revele as X cartas do topo; coloque Y na mão": revela (todos veem, vai ao histórico) sem mover.
+// `escolhidas` (uids entre as reveladas) já vão para `destino_escolhidas`; o resto vai para `destino_resto`
+// (fundo = ordem aleatória). Sem escolhidas, só revela: depois use mover_carta.
+export function revelarTopo(m: Mesa, ator: Ator, quantidade: number, escolhidas: string[] = [], destinoEscolhidas: Destino = 'mao', destinoResto?: Destino) {
+  const jog = m.estado.jogadores[ator.ji];
+  if (jog.maoOculta) throw new ErroJogo('Este jogador tem mão oculta; revele cartas à mão.');
+  const n = limitar(quantidade, 1, 30);
+  const reveladas = jog.zonas.grimorio.slice(0, n);
+  const nomesR = reveladas.map(x => nomeDe(m, x)).join(', ') || '(grimório vazio)';
+  const uids = new Set(reveladas.map(x => x.uid));
+  for (const u of escolhidas) if (!uids.has(u)) throw new ErroJogo(`A carta ${u} não está entre as ${n} reveladas do topo.`);
+  const esc = reveladas.filter(x => escolhidas.includes(x.uid));
+  const resto = reveladas.filter(x => !esc.includes(x));
+  registrar(m.estado, ator.autor, `revelou ${reveladas.length} carta(s) do topo: ${nomesR}` + (esc.length ? ` — pegou ${esc.map(x => nomeDe(m, x)).join(', ')} (${destinoEscolhidas})` : ''));
+  if (esc.length) esc.forEach(x => moverInterno(m, achar(m.estado, x.uid)!, destinoEscolhidas));
+  if (destinoResto) {
+    if (destinoResto === 'fundo') embaralhar(resto);
+    resto.forEach(x => moverInterno(m, achar(m.estado, x.uid)!, destinoResto));
+  }
+  const d = (arr: Inst[]) => arr.map(x => ({ uid: x.uid, nome: nomeDe(m, x), tipo: cartaDe(m, x)?.tipo || x.ficha?.tipo || '' }));
+  return { reveladas: d(reveladas),
+    ...(esc.length ? { escolhidas: d(esc) } : {}),
+    ...(!esc.length && !destinoResto ? { aviso: 'As cartas reveladas continuam no topo do grimório. Leve cada uma ao destino certo com mover_carta (e o resto, ao fundo/cemitério).' } : {}),
+    ...(reveladas.length < n ? { aviso: `O grimório só tinha ${reveladas.length} carta(s).` } : {}) };
+}
+
 export const STATUS = ['radiacao', 'anel', 'bencao_cidade', 'monarca'] as const;
 export type Status = typeof STATUS[number];
 

@@ -839,7 +839,7 @@ function htmlJogador(ji) {
         <button data-a="desvirarTudo" data-j="${ji}">Desvirar tudo</button>
         <button data-a="buscar" data-j="${ji}">${jog.maoOculta ? 'Jogar carta' : 'Buscar no grimório'}</button>
         <button data-a="ficha" data-j="${ji}">Criar ficha</button>
-        ${jog.maoOculta ? '' : `<button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
+        ${jog.maoOculta ? '' : `<button data-a="topo" data-j="${ji}">Milhar / revelar topo</button><button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
       </div>
     </div>
     <div class="campo">
@@ -992,6 +992,25 @@ function casaComTipo(inst, criterio) {
   const palavra = c.replace(/^(non-?|nao |sem )/, '').trim(), alvo = TIPOS_PT[palavra] || palavra;
   const tipo = norm(inst.ficha?.tipo || cartaDe(inst)?.tipo || '');
   return neg ? !tipo.includes(alvo) : tipo.includes(alvo);
+}
+// Milhar (topo -> cemitério/exílio) ou revelar as X do topo e escolher quais vão para a mão etc.
+let topoRev = null; // { ji, uids } cartas reveladas que ainda estão no grimório
+function modalTopo(ji) {
+  abrirModal(`<h3><span>Topo do grimório (${esc(J(ji).nome)})</span>${btFechar}</h3>
+    <p class="sutil">Milhar manda as cartas do topo ao cemitério. Revelar mostra as cartas (vai ao histórico) e deixa você escolher o destino de cada uma. Ex.: revele 5 e coloque 2 na mão.</p>
+    <div class="form"><label>Quantas cartas<input id="tpQtd" type="number" min="1" max="30" value="1"></label></div>
+    <div class="acoes"><button data-a="milharIr" data-j="${ji}" data-d="cemiterio">Milhar (cemitério)</button><button data-a="milharIr" data-j="${ji}" data-d="exilio">Exilar do topo</button><button class="pri" data-a="revelarTopoIr" data-j="${ji}">Revelar</button></div>`);
+}
+function modalTopoReveladas() {
+  const jog = J(topoRev.ji);
+  const vivas = topoRev.uids.map(u => jog.zonas.grimorio.find(x => x.uid === u)).filter(Boolean);
+  if (!vivas.length) return fecharModal();
+  const dest = [['mao', 'Mão'], ['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio'], ['fundo', 'Fundo']];
+  abrirModal(`<h3><span>Reveladas (${vivas.length})</span>${btFechar}</h3>
+    <p class="sutil">Escolha o destino de cada carta. As que sobrarem podem ir juntas para o fundo (em ordem aleatória) ou o cemitério.</p>
+    <div class="cartas">${vivas.map(x => `<div style="width:var(--cw)">${htmlCarta(topoRev.ji, x, { estatica: true })}
+      <div class="acoes">${dest.map(([d, r]) => `<button class="min" data-a="topoMover" data-u="${esc(x.uid)}" data-d="${d}">${r}</button>`).join('')}</div></div>`).join('')}</div>
+    <div class="acoes"><button data-a="topoResto" data-d="fundo">Resto → fundo (aleatório)</button><button data-a="topoResto" data-d="cemiterio">Resto → cemitério</button></div>`);
 }
 function modalRevelarAte(ji) {
   const tipos = [['Creature', 'Criatura'], ['Land', 'Terreno'], ['nonland', 'Não terreno'], ['Artifact', 'Artefato'], ['Enchantment', 'Encantamento'],
@@ -1897,6 +1916,28 @@ const acoes = {
   },
   buscar: d => modalBusca(+d.j),
   revelarAte: d => modalRevelarAte(+d.j),
+  topo: d => modalTopo(+d.j),
+  milharIr: d => {
+    const ji = +d.j, jog = J(ji), n = Math.max(1, Math.min(50, +$('#tpQtd').value || 1));
+    const top = jog.zonas.grimorio.slice(0, n);
+    agir(() => { top.forEach(x => mover(ji, x.uid, d.d)); }, `${jog.nome} milou ${top.length} carta(s) para ${d.d === 'exilio' ? 'o exílio' : 'o cemitério'}: ${top.map(nomeDe).join(', ') || '—'}`);
+    fecharModal();
+  },
+  revelarTopoIr: d => {
+    const ji = +d.j, jog = J(ji), n = Math.max(1, Math.min(30, +$('#tpQtd').value || 1));
+    const rev = jog.zonas.grimorio.slice(0, n);
+    topoRev = { ji, uids: rev.map(x => x.uid) };
+    agir(() => registrar(`${jog.nome} revelou ${rev.length} carta(s) do topo: ${rev.map(nomeDe).join(', ') || '—'}`));
+    modalTopoReveladas();
+  },
+  topoMover: d => { if (!topoRev) return; agir(() => mover(topoRev.ji, d.u, d.d)); modalTopoReveladas(); },
+  topoResto: d => {
+    if (!topoRev) return;
+    const jog = J(topoRev.ji), resto = topoRev.uids.map(u => jog.zonas.grimorio.find(x => x.uid === u)).filter(Boolean);
+    if (d.d === 'fundo') embaralhar(resto);
+    agir(() => resto.forEach(x => mover(topoRev.ji, x.uid, d.d)));
+    topoRev = null; fecharModal();
+  },
   revelarAteIr: d => {
     const ji = +d.j, jog = J(ji);
     const tipo = ($('#raOutro').value.trim() || $('#raTipo').value);

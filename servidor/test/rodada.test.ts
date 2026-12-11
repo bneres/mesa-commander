@@ -201,3 +201,35 @@ describe('jogar_carta entrando virada', () => {
     expect(L.achar(m.estado, outra)!.inst.virada).toBe(false);
   });
 });
+
+describe('milhar e revelar_topo', () => {
+  const topoNomes = (n: number) => claude().zonas.grimorio.slice(0, n).map(x => L.nomeDe(m, x));
+  it('milhar manda o topo ao cemiterio (ou exilio) na ordem', () => {
+    const esperado = topoNomes(2);
+    const r = L.milhar(m, ator, 2);
+    expect(r.milhadas.map(x => x.nome)).toEqual(esperado);
+    expect(claude().zonas.cemiterio).toHaveLength(2);
+    L.milhar(m, ator, 1, 'exilio');
+    expect(claude().zonas.exilio).toHaveLength(1);
+    expect(L.milhar(m, ator, 50)).toHaveProperty('aviso');
+    expect(claude().zonas.grimorio).toHaveLength(0);
+  });
+  it('revelar_topo so revela e deixa no topo; com escolhidas, pega e manda o resto', () => {
+    const antes = topoNomes(4);
+    const r = L.revelarTopo(m, ator, 4);
+    expect(r.reveladas.map(x => x.nome)).toEqual(antes);
+    expect(r).toHaveProperty('aviso');
+    expect(topoNomes(4)).toEqual(antes);
+    const [a, b, , d] = r.reveladas;
+    const r2 = L.revelarTopo(m, ator, 4, [a.uid, b.uid], 'mao', 'fundo');
+    expect(claude().zonas.mao.map(x => x.uid)).toEqual(expect.arrayContaining([a.uid, b.uid]));
+    expect(claude().zonas.grimorio.map(x => x.uid)).toContain(d.uid);
+    expect(claude().zonas.grimorio.length).toBe(6 - 2);
+    expect(r2.escolhidas).toHaveLength(2);
+    expect(m.estado.log[0]).toMatch(/revelou 4 carta/);
+  });
+  it('recusa escolhida fora das reveladas', () => {
+    const fora = claude().zonas.grimorio[5].uid;
+    expect(() => L.revelarTopo(m, ator, 2, [fora])).toThrow(/não está entre/);
+  });
+});
