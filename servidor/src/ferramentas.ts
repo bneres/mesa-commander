@@ -30,6 +30,13 @@ A sua vez: desvirar, comprar 1 (quem começa não compra no turno 1), fase princ
 
 Início da partida: veja ver_mesa (decisaoDaMao); faça mulligan se quiser e termine com ficar_com_a_mao. No fim do turno da pessoa, se ver_mesa mostrar "prioridade", responda se quiser e chame passar_prioridade. Mágica na pilha que resolve: resolver_pilha. Escolhas de entrada: anotar. P/R diferente do impresso: definir_pt. A carta roubada (enviar_para_mesa) sempre volta às zonas do dono.
 
+FERRAMENTAS DISPONÍVEIS
+- Ler: ver_mesa, ver_minha_mao, ler_carta, buscar_no_grimorio, olhar_topo.
+- Cartas: comprar, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar.
+- Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
+- Partida: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem.
+- Várias jogadas de uma vez: executar_acoes (aceita quase todas as acima; tudo ou nada).
+
 Use "mensagem" para escrever uma frase curta no painel da mesa (o que está fazendo, uma pergunta). Fale em português do Brasil, jogue para ganhar e sem trapacear.`;
 
 type Forma = z.ZodRawShape;

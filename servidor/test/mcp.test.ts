@@ -28,6 +28,8 @@ describe('protocolo MCP', () => {
       'resolver_pilha', 'anotar', 'definir_pt', 'ficar_com_a_mao', 'passar_prioridade']) {
       expect(lista, esperada).toContain(esperada);
     }
+    // toda ferramenta aparece na lista das instrucoes (qualquer IA que se conecte sabe o que pode fazer)
+    for (const t of tools) expect(cliente.getInstructions(), t.name).toContain(t.name);
     // descricoes em portugues e consultas marcadas como somente leitura
     for (const t of tools) expect(t.description!.length, t.name).toBeGreaterThan(20);
     expect(tools.find(t => t.name === 'ver_mesa')!.description).toMatch(/mesa/i);
