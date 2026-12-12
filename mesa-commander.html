@@ -153,6 +153,7 @@ header .turno b{color:var(--ouro);font-weight:600}
 .pensando{color:var(--ouro);font-weight:600}
 .mao-ia{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .mao-ia .carta{--cw:46px}
+.mao-ia .carta.rev{--cw:72px;height:calc(72px*1.397)}
 .aviso-custo{background:#2a2410;border:1px solid #5a4a1c;border-radius:10px;padding:10px 12px;font-size:14px}
 .aviso-custo a,.modal a{color:var(--ouro)}
 .mau{color:var(--perigo)}
@@ -788,7 +789,7 @@ function htmlCarta(ji, inst, opc = {}) {
   const nota = inst.nota ? `<span class="nota-tag" title="${esc(inst.nota)}">${esc(inst.nota)}</span>` : '';
   const dono = inst.donoOriginal !== undefined && J(inst.donoOriginal) ? `<span class="dono-tag" title="Dono: ${esc(J(inst.donoOriginal).nome)}">de ${esc(J(inst.donoOriginal).nome)}</span>` : '';
   const attrs = opc.estatica ? 'style="width:100%;height:auto;aspect-ratio:63/88;cursor:default"' : `data-a="ver" data-j="${ji}" data-u="${inst.uid}"`;
-  return `<div class="carta ${inst.virada ? 'virada' : ''}" ${attrs} title="${esc(nomeDe(inst))}">${face}${rev}${dono}${nota}${cont ? `<div class="conts">${cont}</div>` : ''}${ptb}${girar}${imp}</div>`;
+  return `<div class="carta ${inst.virada ? 'virada' : ''} ${inst.revelada ? 'rev' : ''}" ${attrs} title="${esc(nomeDe(inst))}">${face}${rev}${dono}${nota}${cont ? `<div class="conts">${cont}</div>` : ''}${ptb}${girar}${imp}</div>`;
 }
 
 function htmlPilha(ji, zona, rotulo) {
@@ -857,7 +858,7 @@ function htmlJogador(ji) {
     <div class="pilhas">${htmlPilha(ji, 'grimorio', 'Grimório')}${htmlPilha(ji, 'cemiterio', 'Cemitério')}${htmlPilha(ji, 'exilio', 'Exílio')}</div>
   </section>
   ${jog.controle === 'ia'
-    ? `<div class="mao mao-ia"><span class="sutil">Mão de ${esc(jog.nome)} (oculta)</span>${jog.zonas.mao.map(x => x.revelada ? htmlCarta(ji, x, { estatica: true }) : '<div class="carta"><div class="verso"></div></div>').join('') || '<span class="vazio">vazia</span>'}</div>`
+    ? `<div class="mao mao-ia"><span class="sutil">Mão de ${esc(jog.nome)} (oculta)</span>${jog.zonas.mao.map(x => x.revelada ? htmlCarta(ji, x) : '<div class="carta"><div class="verso"></div></div>').join('') || '<span class="vazio">vazia</span>'}</div>`
     : !jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
 }
 
