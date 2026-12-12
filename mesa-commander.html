@@ -627,10 +627,15 @@ function comprar(ji, n = 1) {
   for (let k = 0; k < n && jog.zonas.grimorio.length; k++) jog.zonas.mao.push(jog.zonas.grimorio.shift());
 }
 
+// Volta o jogador ao zero (zonas vazias, 40 de vida, sem marcadores); mantém nome, controle e a lista do deck.
+function zerarJogador(jog) {
+  jog.zonas = { grimorio: [], mao: [], campo: [], cemiterio: [], exilio: [], comando: [] };
+  jog.vida = 40; jog.veneno = 0; jog.mulligans = 0; jog.radiacao = 0; jog.anel = 0; jog.bencao = false; jog.danoCmd = {}; jog.maoQtd = 0;
+}
+
 function comecarPartida() {
   estado.jogadores.forEach(jog => {
-    jog.zonas = { grimorio: [], mao: [], campo: [], cemiterio: [], exilio: [], comando: [] };
-    jog.vida = 40; jog.veneno = 0; jog.mulligans = 0; jog.radiacao = 0; jog.anel = 0; jog.bencao = false; jog.danoCmd = {}; jog.maoQtd = 0;
+    zerarJogador(jog);
     const faltaCmd = [...jog.comandantes];
     jog.itens.forEach(it => {
       const id = idPorNome(it.nome); if (!id) return;
@@ -1069,8 +1074,10 @@ function modalFicha(ji) {
     <div class="acoes"><button class="pri" data-a="criarFicha" data-j="${ji}">Criar</button></div>`);
 }
 
+const codigoDaPartida = () => JSON.stringify({ app: 'mesa-commander', versao: 1, estado, cache: cacheEmUso() });
+
 function modalArquivo() {
-  const dados = JSON.stringify({ app: 'mesa-commander', versao: 1, estado, cache });
+  const dados = codigoDaPartida();
   abrirModal(`<h3><span>Salvar ou carregar partida</span>${btFechar}</h3>
     <p class="sutil">A mesa já se salva sozinha neste navegador. Use o código abaixo para levar a partida para outro aparelho: copie aqui e cole lá.</p>
     <textarea id="codigo" rows="6" style="font-family:ui-monospace,monospace;font-size:12px">${esc(dados)}</textarea>
@@ -1558,7 +1565,7 @@ const CHAVE_SERVIDOR = 'mesaCommander.servidor.v1';
 const SEGREDO_OK = /^[A-Za-z0-9_-]{32,128}$/;
 // revisao = última versão do servidor que esta mesa conhece; sujo = há mudança local ainda não enviada
 let cfgSrv = { url: '', segredo: '', revisao: 0, sujo: false };
-const sync = { ativo: false, enviando: false, status: 'desligado', es: null, poll: null, tEnvio: null, tRetry: null, erros: 0, enviadas: new Set(), tAviso: null };
+const sync = { ativo: false, enviando: false, status: 'desligado', es: null, poll: null, tEnvio: null, tRetry: null, erros: 0, enviadas: new Set(), tAviso: null, limparCartas: false };
 
 function lerCfgSrv() {
   try { const c = JSON.parse(localStorage.getItem(CHAVE_SERVIDOR) || 'null'); if (c) cfgSrv = { ...cfgSrv, ...c }; } catch (_) {}
@@ -1629,7 +1636,7 @@ function aplicarRemoto(novo, revisao, cartas) {
 }
 // Cartas que a partida usa (zonas, pilha, comandantes e listas dos decks) e o servidor ainda não recebeu.
 // O cache inteiro do navegador (todos os decks já carregados) não vai: só o que esta partida precisa.
-function cartasDoEstado() {
+function idsEmUso() {
   const ids = new Set();
   for (const j of estado.jogadores) {
     j.comandantes.forEach(id => ids.add(id));
@@ -1637,7 +1644,16 @@ function cartasDoEstado() {
     Object.values(j.zonas).forEach(z => z.forEach(x => x.carta && ids.add(x.carta)));
   }
   (estado.pilha || []).forEach(x => x.carta && ids.add(x.carta));
-  return [...ids].filter(id => cache.cartas[id] && !sync.enviadas.has(id));
+  return [...ids].filter(id => cache.cartas[id]);
+}
+const cartasDoEstado = () => idsEmUso().filter(id => !sync.enviadas.has(id));
+// O cache do navegador guarda todas as cartas que já foram carregadas; o código de "Salvar / carregar"
+// leva só as que a partida usa, para não crescer a cada deck novo.
+function cacheEmUso() {
+  const ids = new Set(idsEmUso());
+  const nomes = {};
+  for (const [n, id] of Object.entries(cache.nomes)) if (ids.has(id)) nomes[n] = id;
+  return { cartas: Object.fromEntries([...ids].map(id => [id, cache.cartas[id]])), nomes };
 }
 const faltamCartas = e => e.jogadores.some(j => Object.values(j.zonas).some(z => z.some(x => x.carta && !cache.cartas[x.carta])));
 
@@ -1653,14 +1669,17 @@ async function enviar() {
   if (!sync.ativo || sync.enviando || !cfgSrv.sujo) return false;
   sync.enviando = true; cfgSrv.sujo = false;
   const novas = {};
-  for (const id of cartasDoEstado()) novas[id] = cache.cartas[id];
+  // depois de "Nova partida": manda só as cartas em uso e o servidor descarta as demais
+  const limpar = sync.limparCartas;
+  for (const id of (limpar ? idsEmUso() : cartasDoEstado())) novas[id] = cache.cartas[id];
   let ok = false;
   try {
     const r = await pedir('estado', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ base: cfgSrv.revisao, estado, cartas: novas, autor: 'mesa' }) });
+      body: JSON.stringify({ base: cfgSrv.revisao, estado, cartas: novas, autor: 'mesa', ...(limpar ? { substituirCartas: true } : {}) }) });
     const d = await r.json().catch(() => ({}));
     if (r.ok) {
       cfgSrv.revisao = d.revisao; ok = true;
+      if (limpar) { sync.limparCartas = false; sync.enviadas = new Set(); }
       Object.keys(novas).forEach(id => sync.enviadas.add(id));
       definirStatus('conectado');
     } else if (r.status === 409 && d.estado) {
@@ -2024,8 +2043,27 @@ const acoes = {
       salvar(); fecharModal(); render();
     } catch (_) { $('#msgArq').textContent = 'Esse código não parece ser de uma partida da Mesa Commander.'; }
   },
-  novaPartida: () => modalConfirmar('Voltar para a preparação? As listas de deck ficam guardadas.', 'confirmarNova'),
-  confirmarNova: () => { pararIA(); agir(() => { estado.fase = 'preparacao'; }, 'Voltou para a preparação'); fecharModal(); },
+  novaPartida: () => abrirModal(`<h3><span>Começar uma nova partida?</span></h3>
+    <p class="sutil">A partida atual (mesa, histórico e recados) será apagada, aqui e no servidor se a partida online estiver ligada. As listas de deck ficam guardadas. Copie o código antes se quiser poder voltar a ela depois: cole em "Salvar / carregar".</p>
+    <div class="acoes"><button data-a="fechar">Cancelar</button><button data-a="confirmarNova">Apagar sem copiar</button><button class="pri" data-a="copiarEApagar">Copiar código e apagar</button></div>
+    <span class="sutil" id="msgNova"></span>`),
+  copiarEApagar: () => {
+    const aviso = t => { const el = $('#msgNova'); if (el) el.textContent = t; };
+    if (!navigator.clipboard?.writeText) return aviso('Este navegador não deixou copiar. Nada foi apagado: use "Salvar / carregar" para copiar o código.');
+    navigator.clipboard.writeText(codigoDaPartida())
+      .then(() => { acoes.confirmarNova(); mostrarAviso('Código da partida anterior copiado. Para voltar a ela, cole em "Salvar / carregar".'); })
+      .catch(() => aviso('Não consegui copiar. Nada foi apagado: use "Salvar / carregar" para copiar o código.'));
+  },
+  confirmarNova: () => {
+    pararIA();
+    agir(() => {
+      estado.jogadores.forEach(zerarJogador);
+      Object.assign(estado, { fase: 'preparacao', turno: 1, vez: 0, log: [], pilha: [], mensagens: [], monarca: null, prioridade: null });
+      delete estado.etapa; delete estado.decisaoMao;
+    }, 'Voltou para a preparação');
+    sync.limparCartas = true; agendarEnvio(); // o servidor também esquece as cartas da partida anterior
+    fecharModal();
+  },
   // Oponente por IA
   configIA: () => modalConfigIA(),
   salvarIA: () => {

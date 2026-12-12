@@ -38,6 +38,16 @@ describe('estado da partida (GET/PUT)', () => {
     expect(Object.keys(corpo.cartas).sort()).toEqual(['a', 'b']);
   });
 
+  it('substituirCartas (nova partida) descarta as cartas que a mesa nao manda mais, tambem do disco', async () => {
+    const s = segredoDeExemplo('sync-substituir');
+    const r1 = await gravarEstado(s, 0, estadoEmJogo(), { cartas: { a: { nome: 'A' }, b: { nome: 'B' } } });
+    await gravarEstado(s, r1.corpo.revisao, estadoEmJogo(), { cartas: { c: { nome: 'C' } }, substituirCartas: true });
+    expect(Object.keys((await lerEstado(s, '?cache=1')).corpo.cartas)).toEqual(['c']);
+    const stub = await stubDaPartida(s);
+    const disco = await runInDurableObject(stub, async (_i, state) => [...(await state.storage.list({ prefix: 'c:' })).keys()]);
+    expect(disco).toEqual(['c:c']);
+  });
+
   it('o estado e as cartas ficam guardados no armazenamento do Durable Object', async () => {
     const s = segredoDeExemplo('sync-disco');
     await criarPartida(s);

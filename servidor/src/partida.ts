@@ -120,7 +120,7 @@ export class Partida extends DurableObject<Env> {
     if (declarado > MAX_CORPO) return json({ erro: 'Corpo grande demais.' }, 413);
     const texto = await request.text();
     if (texto.length > MAX_CORPO) return json({ erro: 'Corpo grande demais.' }, 413);
-    let corpo: { base?: unknown; estado?: unknown; cartas?: unknown; autor?: unknown };
+    let corpo: { base?: unknown; estado?: unknown; cartas?: unknown; autor?: unknown; substituirCartas?: unknown };
     try { corpo = JSON.parse(texto); } catch { return json({ erro: 'JSON inválido.' }, 400); }
     if (!corpo || typeof corpo !== 'object') return json({ erro: 'JSON inválido.' }, 400);
     if (!Number.isInteger(corpo.base) || (corpo.base as number) < 0) return json({ erro: 'Informe "base": a revisão que a mesa conhece (0 para partida nova).' }, 400);
@@ -134,6 +134,12 @@ export class Partida extends DurableObject<Env> {
     }
     const novas = filtrarCartas(corpo.cartas);
     const idsNovos = Object.keys(novas);
+    if (corpo.substituirCartas === true) {
+      // "Nova partida": a mesa manda só as cartas em uso e as outras saem do armazenamento
+      const antigas = Object.keys(this.cartas).filter(id => !(id in novas));
+      for (let i = 0; i < antigas.length; i += 120) await this.ctx.storage.delete(antigas.slice(i, i + 120).map(id => 'c:' + id));
+      this.cartas = {};
+    }
     Object.assign(this.cartas, novas);
     this.estado = corpo.estado as Estado;
     this.anteriores = []; // a pessoa mexeu: a IA não pode mais desfazer o que fez antes
