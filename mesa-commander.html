@@ -98,6 +98,8 @@ header .turno b{color:var(--ouro);font-weight:600}
 .faixa{background:var(--painel);border:1px solid var(--ouro);border-radius:14px;padding:12px;display:grid;gap:8px}
 .faixa .linha-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .faixa .linha-d b{margin-right:auto}
+.ataque-tag{position:absolute;top:3px;left:3px;max-width:94%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;font-weight:700;background:#b3261e;color:#fff;border-radius:4px;padding:1px 4px;z-index:2}
+.ataque-tag.blq{background:#1d5fa8}
 .anexo-tag,.rev-tag{position:absolute;bottom:3px;left:3px;font-size:9px;background:#000b;border-radius:4px;padding:1px 4px;color:var(--ouro)}
 .ficha-tag{position:absolute;top:4px;right:4px;font-size:9px;background:#000a;border-radius:4px;padding:1px 4px;color:#fff}
 .conts{position:absolute;left:3px;bottom:3px;display:flex;flex-wrap:wrap;gap:2px;max-width:calc(100% - 6px)}
@@ -593,6 +595,8 @@ function mover(ji, uid, destino, opc = {}) {
   }
   delete inst.dono; delete inst.alvo; // campos que só valem enquanto a carta está na pilha
   delete inst.revelada; // mudou de zona: volta a ser oculta
+  delete inst.atacando; delete inst.bloqueia; // saiu do campo: sai do combate (e deixa de ser bloqueada)
+  estado.jogadores.forEach(o => o.zonas.campo.forEach(y => { if (y.bloqueia === inst.uid) delete y.bloqueia; }));
   soltarAnexos(inst);
   if (inst.ficha && destino !== 'campo') { registrar(`${jog.nome}: ficha ${inst.ficha.nome} saiu do jogo`); return; }
   if (destino !== 'campo' && destino !== 'pilha') { inst.virada = false; inst.cont = {}; inst.verso = false; }
@@ -614,8 +618,20 @@ function mover(ji, uid, destino, opc = {}) {
   registrar(`${jog.nome}: ${nomeDe(inst)} → ${rot}${leal ? ` com ${leal} de lealdade` : ''}${eCmd && ['cemiterio', 'exilio'].includes(destino) ? ' (comandante: pode voltar à zona de comando)' : ''}`);
 }
 
+// Combate: `atacando` marca quem ataca; `bloqueia` guarda o uid do atacante que aquela carta bloqueia.
+// As marcas valem só até o fim do combate (outra etapa, troca de vez ou carta que sai do campo).
+function instPorUid(uid) {
+  for (const j of estado.jogadores) { const x = j.zonas.campo.find(y => y.uid === uid); if (x) return x; }
+  return null;
+}
+function limparCombate() {
+  estado.jogadores.forEach(j => j.zonas.campo.forEach(x => { delete x.atacando; delete x.bloqueia; }));
+}
+const atacantes = () => estado.jogadores[estado.vez].zonas.campo.filter(x => x.atacando);
+
 // Troca a vez de verdade: o próximo jogador começa na etapa de desvirar. `turno` conta o turno de cada jogador.
 function trocarVez() {
+  limparCombate();
   estado.vez = (estado.vez + 1) % estado.jogadores.length;
   estado.turno++;
   estado.etapa = 'desvirar';
@@ -781,7 +797,9 @@ function htmlCarta(ji, inst, opc = {}) {
   else if (c && (inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP)))
     face = `<img src="${esc(inst.verso ? c.imgVerso : (opc.grande ? c.img : c.imgP))}" alt="${esc(c.nome)}" loading="lazy" draggable="false">`;
   else face = `<div class="ct"><b>${esc(c?.nome || 'Carta')}</b><span>${esc(c?.tipo || '')}</span>${ptDe(inst) ? `<span class="pt">${esc(ptDe(inst))}</span>` : ''}</div>`;
-  const rev = inst.revelada ? '<span class="anexo-tag">revelada</span>' : '';
+  const rev = (inst.revelada ? '<span class="anexo-tag">revelada</span>' : '')
+    + (inst.atacando ? '<span class="ataque-tag">atacando</span>' : '')
+    + (inst.bloqueia && instPorUid(inst.bloqueia) ? `<span class="ataque-tag blq">bloqueia ${esc(nomeDe(instPorUid(inst.bloqueia)))}</span>` : '');
   const girar = opc.girar ? `<button class="girar" data-a="girar" data-j="${ji}" data-u="${inst.uid}" aria-label="Virar ou desvirar">⟳</button>` : '';
   const imp = opc.imposto && inst.imposto ? `<span class="imposto">+${inst.imposto * 2}</span>` : '';
   // P/R efetivo (base + marcadores + modificador) em destaque quando foi alterado; a imagem impressa mostraria o valor antigo
@@ -918,7 +936,7 @@ function renderMesa() {
   // Oponentes em cima, o jogador 1 (você) embaixo, como numa mesa real
   const ordem = estado.jogadores.map((_, i) => i).slice(1).concat(0);
   const blocos = ordem.map(htmlJogador);
-  blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlPainelIA(), htmlPilhaJogo());
+  blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaCombate(), htmlPainelIA(), htmlPilhaJogo());
   $('#app').innerHTML = `<div class="mesa-jogo">${blocos.join('')}
     <div class="acoes" style="justify-content:center"><button data-a="fase" style="flex:0 1 200px">Próxima etapa</button><button class="pri" data-a="passar" style="flex:0 1 260px"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button></div></div>`;
 }
@@ -949,6 +967,33 @@ function htmlNotaPT(ji, inst) {
       <div class="acoes"><input id="inPtBase" type="text" maxlength="10" placeholder="Base (${esc(ptImpresso || 'ex.: 3/3')})" value="${esc(inst.ptBase || '')}" aria-label="P/R base" style="max-width:110px"><input id="inPtMod" type="text" maxlength="10" placeholder="Bônus (+2/+2)" value="${esc(inst.ptMod || '')}" aria-label="Modificador de P/R" style="max-width:120px"><button data-a="salvarPT" data-j="${ji}" data-u="${inst.uid}">Salvar P/R</button></div>
       <div class="sutil">Mostrado = base + marcadores +1/+1 + bônus.</div></div>`;
 }
+// Botões de ataque no detalhe da carta (só para quem está na vez)
+function htmlAtacar(ji, inst) {
+  if (estado.vez !== ji) return '';
+  if (inst.atacando) return `<button class="pri" data-a="cancelarAtaque" data-j="${ji}" data-u="${inst.uid}">Cancelar ataque</button>`;
+  return `<button class="pri" data-a="atacar" data-j="${ji}" data-u="${inst.uid}" data-v="1" title="Vira a carta e a marca como atacando">Virar atacando</button><button data-a="atacar" data-j="${ji}" data-u="${inst.uid}" data-v="0" title="Marca como atacando sem virar (vigilância)">Atacar sem virar</button>`;
+}
+// Bloqueio: quem não está na vez diz qual atacante esta carta bloqueia
+function htmlBloquear(ji, inst) {
+  if (estado.vez === ji) return '';
+  const ataques = atacantes();
+  if (!ataques.length) return '';
+  const atual = inst.bloqueia ? instPorUid(inst.bloqueia) : null;
+  return `<div class="grupo"><span class="t">Bloquear</span>
+    ${atual ? `<div class="sutil">Bloqueia <b>${esc(nomeDe(atual))}</b></div>` : ''}
+    <div class="acoes"><select id="selBloq">${ataques.map(x => `<option value="${esc(x.uid)}" ${x.uid === inst.bloqueia ? 'selected' : ''}>${esc(nomeDe(x))}</option>`).join('')}</select>
+    <button data-a="bloquear" data-j="${ji}" data-u="${inst.uid}">Bloquear</button>${atual ? `<button data-a="semBloqueio" data-j="${ji}" data-u="${inst.uid}">Não bloquear</button>` : ''}</div></div>`;
+}
+// Faixa com o resumo do combate: quem ataca e quem bloqueia cada atacante
+function htmlFaixaCombate() {
+  const ataques = atacantes(); if (!ataques.length) return '';
+  const linhas = ataques.map(x => {
+    const blq = estado.jogadores.flatMap(j => j.zonas.campo).filter(y => y.bloqueia === x.uid).map(nomeDe);
+    return `<div class="linha-d"><b>${esc(nomeDe(x))}</b> <span class="sutil">${blq.length ? 'bloqueada por ' + esc(blq.join(', ')) : 'sem bloqueio'}</span></div>`;
+  }).join('');
+  return `<section class="faixa" aria-label="Combate"><b>Combate — ${esc(J(estado.vez).nome)} ataca</b>${linhas}
+    <div class="acoes"><button class="min" data-a="limparCombate">Limpar combate</button></div></section>`;
+}
 function modalCarta(ji, uid) {
   const jog = J(ji); const a = acharInst(jog, uid); if (!a) return fecharModal();
   const { inst, zona } = a; const c = cartaDe(inst);
@@ -971,7 +1016,7 @@ function modalCarta(ji, uid) {
         ${c ? `<div><b>${esc(c.tipo)}</b>${ptDe(inst) ? ` · ${esc(ptDe(inst))}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : `<div><b>${esc(fichaFace(inst).tipo || 'Ficha')}</b>${ptDe(inst) ? ' · ' + esc(ptDe(inst)) : ''}</div>${fichaFace(inst).texto ? `<div class="oracle">${esc(fichaFace(inst).texto)}</div>` : ''}`}
         ${zona === 'campo' ? htmlNotaPT(ji, inst) : ''}
         ${zona === 'campo' ? htmlAnexar(ji, inst) : ''}
-        ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${c?.imgVerso || inst.ficha?.verso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>
+        ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${htmlAtacar(ji, inst)}${c?.imgVerso || inst.ficha?.verso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>${htmlBloquear(ji, inst)}
           <div class="grupo"><span class="t">Marcadores</span><div class="linhas">${contadores}</div></div>` : ''}
         ${zona === 'mao' && !jog.maoOculta ? `<div class="acoes"><button data-a="revelar" data-j="${ji}" data-u="${uid}">${inst.revelada ? 'Esconder de novo' : 'Revelar ao oponente'}</button></div>` : ''}
         ${zona === 'campo' && estado.jogadores.length > 1 ? `<div class="acoes"><button data-a="entregar" data-j="${ji}" data-u="${uid}">${inst.donoOriginal !== undefined && inst.donoOriginal !== ji ? 'Devolver' : 'Enviar'} para a mesa de ${esc(estado.jogadores[estado.jogadores.findIndex((_, i) => i !== ji)].nome)}</button></div>` : ''}
@@ -1885,6 +1930,26 @@ const acoes = {
   pilha: d => modalPilha(+d.j, d.z),
   pilhaVer: d => modalPilha(+d.j, d.z),
   girar: d => { const reabrir = !!$('#modal .modal'); agir(() => { const a = acharInst(J(+d.j), d.u); if (a) a.inst.virada = !a.inst.virada; }); if (reabrir) modalCarta(+d.j, d.u); },
+  atacar: d => {
+    agir(() => {
+      const a = acharInst(J(+d.j), d.u); if (!a) return;
+      a.inst.atacando = true; if (d.v === '1') a.inst.virada = true;
+      // declarar atacantes leva o turno à etapa de combate
+      if (ETAPAS.findIndex(e => e[0] === estado.etapa) < ETAPAS.findIndex(e => e[0] === 'combate')) estado.etapa = 'combate';
+    }, `${J(+d.j).nome}: ${nomeDe(acharInst(J(+d.j), d.u).inst)} ataca${d.v === '1' ? '' : ' (sem virar)'}`);
+    modalCarta(+d.j, d.u);
+  },
+  cancelarAtaque: d => {
+    agir(() => { const a = acharInst(J(+d.j), d.u); if (!a) return; if (a.inst.atacando && a.inst.virada) a.inst.virada = false; delete a.inst.atacando; estado.jogadores.forEach(o => o.zonas.campo.forEach(y => { if (y.bloqueia === d.u) delete y.bloqueia; })); });
+    modalCarta(+d.j, d.u);
+  },
+  bloquear: d => {
+    const alvo = $('#selBloq')?.value; if (!alvo) return;
+    agir(() => { const a = acharInst(J(+d.j), d.u); if (a) a.inst.bloqueia = alvo; }, `${J(+d.j).nome}: ${nomeDe(acharInst(J(+d.j), d.u).inst)} bloqueia ${nomeDe(instPorUid(alvo))}`);
+    fecharModal();
+  },
+  semBloqueio: d => { agir(() => { const a = acharInst(J(+d.j), d.u); if (a) delete a.inst.bloqueia; }); fecharModal(); },
+  limparCombate: () => agir(limparCombate, 'Combate limpo'),
   transformar: d => { agir(() => { const a = acharInst(J(+d.j), d.u); if (a) a.inst.verso = !a.inst.verso; }); modalCarta(+d.j, d.u); },
   cont: d => { agir(() => { const a = acharInst(J(+d.j), d.u); if (!a) return; a.inst.cont ||= {}; a.inst.cont[d.k] = (a.inst.cont[d.k] || 0) + +d.d; }); modalCarta(+d.j, d.u); },
   mover: d => {
@@ -2129,7 +2194,7 @@ const acoes = {
   resolverPilha: d => { fecharModal(); const dono = (estado.pilha || []).find(x => x.uid === d.u)?.dono; if (dono !== undefined) agir(() => mover(dono, d.u, d.d, { daPilha: true })); },
   fase: () => {
     const prox = ETAPAS[Math.min(ETAPAS.length - 1, ETAPAS.findIndex(e => e[0] === estado.etapa) + 1)];
-    agir(() => { estado.etapa = prox[0]; }, `Etapa: ${prox[1]}`);
+    agir(() => { estado.etapa = prox[0]; if (prox[0] !== 'combate') limparCombate(); }, `Etapa: ${prox[1]}`);
   },
   // Partida online
   online: () => { if (estado.fase === 'preparacao') $('#cartaoOnline')?.scrollIntoView({ block: 'center' }); else modalOnline(); },

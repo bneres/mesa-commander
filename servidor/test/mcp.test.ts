@@ -410,3 +410,56 @@ describe('segredo, historico, ajuda e desfazer', () => {
     expect((await chamar(cliente, 'desfazer')).erro).toBe(true);
   });
 });
+
+describe('combate: atacar e bloquear', () => {
+  it('a IA ataca, a pessoa marca o bloqueio na mesa e a IA le o combate', async () => {
+    const { segredo, cliente } = await novaPartida('combate-ia');
+    let base = await estadoAtual(segredo);
+    const urso = uidDaMao(base.estado, 'Grizzly Bears', nomes);
+    // vez do Claude; a pessoa tem uma criatura no campo
+    base.estado.vez = 1;
+    base.estado.jogadores[0].zonas.campo.push(base.estado.jogadores[0].zonas.mao.pop());
+    await gravarEstado(segredo, base.revisao, base.estado);
+    await chamar(cliente, 'jogar_carta', { uid: urso, destino: 'campo' });
+    const r = await chamar(cliente, 'atacar', { uids: [urso] });
+    expect(r.erro, r.texto).toBe(false);
+    let e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.campo[0]).toMatchObject({ uid: urso, virada: true, atacando: true });
+    expect(e.etapa).toBe('combate');
+    // a pessoa escolhe o bloqueador na mesa
+    base = await estadoAtual(segredo);
+    const bloqueador = base.estado.jogadores[0].zonas.campo[0].uid;
+    base.estado.jogadores[0].zonas.campo[0].bloqueia = urso;
+    await gravarEstado(segredo, base.revisao, base.estado);
+    const v = await chamar(cliente, 'ver_mesa');
+    expect(v.json.combate).toEqual([expect.objectContaining({
+      atacante: expect.objectContaining({ uid: urso }), bloqueadaPor: [expect.objectContaining({ uid: bloqueador })] })]);
+    expect(v.json.voce.campo[0].atacando).toBe(true);
+    // sair do combate limpa as marcas
+    await chamar(cliente, 'passar_fase', { para: 'principal2' });
+    e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[1].zonas.campo[0].atacando).toBeUndefined();
+    expect(e.jogadores[0].zonas.campo[0].bloqueia).toBeUndefined();
+  });
+
+  it('a pessoa ataca e a IA declara o bloqueio (so contra quem ataca)', async () => {
+    const { segredo, cliente } = await novaPartida('combate-pessoa');
+    const base = await estadoAtual(segredo);
+    const urso = uidDaMao(base.estado, 'Grizzly Bears', nomes);
+    base.estado.jogadores[0].zonas.campo.push({ ...base.estado.jogadores[0].zonas.mao.pop(), atacando: true, virada: true });
+    const atacante = base.estado.jogadores[0].zonas.campo[0].uid;
+    await gravarEstado(segredo, base.revisao, base.estado);
+    await chamar(cliente, 'jogar_carta', { uid: urso, destino: 'campo' });
+    const ver = await chamar(cliente, 'ver_mesa');
+    expect(ver.json.combate[0].atacante.uid).toBe(atacante);
+    expect((await chamar(cliente, 'bloquear', { bloqueador_uid: urso, atacante_uid: urso })).erro).toBe(true);
+    const ok = await chamar(cliente, 'bloquear', { bloqueador_uid: urso, atacante_uid: atacante });
+    expect(ok.erro, ok.texto).toBe(false);
+    expect((await chamar(cliente, 'ver_mesa')).json.combate[0].bloqueadaPor[0].uid).toBe(urso);
+    expect((await estadoAtual(segredo)).estado.jogadores[1].zonas.campo[0].bloqueia).toBe(atacante);
+    await chamar(cliente, 'bloquear', { bloqueador_uid: urso });
+    expect((await estadoAtual(segredo)).estado.jogadores[1].zonas.campo[0].bloqueia).toBeUndefined();
+    // atacar fora da vez e recusado
+    expect((await chamar(cliente, 'atacar', { uids: [urso] })).erro).toBe(true);
+  });
+});

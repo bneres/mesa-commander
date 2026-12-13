@@ -90,6 +90,7 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `comprar` | Compra do topo do grimório. |
 | `jogar_carta` | Da mão (ou do comandante) para o campo, a pilha (com alvo opcional) ou o cemitério. |
 | `mover_carta` | Entre zonas, incluindo topo/fundo do grimório. Do oponente, só cartas no campo ou na pilha. |
+| `atacar`, `bloquear` | Combate: `atacar` declara atacantes na vez do Claude (vira, a menos que `virar: false`, e leva o turno ao combate); `bloquear` diz qual atacante uma permanente dele bloqueia (sem `atacante_uid`, deixa de bloquear). `ver_mesa` mostra o campo `combate` (atacantes e `bloqueadaPor`), que inclui o que a pessoa marcou na mesa. As marcas saem ao mudar de etapa, passar a vez ou sair do campo. |
 | `virar`, `desvirar` | Vira ou desvira cartas (sem `uids`, desvira todas as dele). |
 | `ajustar_vida`, `ajustar_veneno`, `dano_comandante` | Vida, veneno e dano de comandante (21 é derrota). |
 | `marcadores` | Marcadores em uma carta (+1/+1, Lealdade, Carga…). |

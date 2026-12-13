@@ -29,6 +29,8 @@ export interface Inst {
   verso?: boolean; // face de trás de carta de duas faces
   imposto?: number; // vezes que o comandante foi conjurado
   revelada?: boolean; // carta da mão mostrada ao oponente
+  atacando?: boolean; // declarada como atacante (vale só durante o combate)
+  bloqueia?: string; // uid do atacante que esta carta bloqueia
   anexa?: string; // uid da permanente a que esta está anexada (equipamento, aura...)
   donoOriginal?: number; // índice do dono quando outro jogador a controla (Control Magic, Donate...)
   nota?: string; // escolha feita ao entrar ("Windcrag Siege: Mardu"), em destaque na carta

@@ -31,18 +31,20 @@ SEMPRE:
 5. Não olhe o seu grimório sem um efeito mandar.
 Em dúvida sobre o que dá para fazer, chame ajuda.
 
-SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. No combate, vire os atacantes, pergunte no chat como a pessoa bloqueia e resolva o dano. Na vez dela, só aja quando ela falar com você.
+SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois resolva o dano você mesmo. Na vez dela, só aja quando ela falar com você.
 INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
 CARTAS: permanentes vão com jogar_carta ao "campo"; mágicas que permitem resposta, à "pilha" e depois resolver_pilha. Fichas: nome oficial em inglês. Refira-se às cartas pelo uid.
 Economize: junte jogadas em executar_acoes e use ver_mesa com desde. Fale em português do Brasil, jogue para ganhar e sem trapacear.
 
-FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem, desfazer, executar_acoes.`;
+FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, atacar, bloquear, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem, desfazer, executar_acoes.`;
 
 // Acompanha toda resposta com cartas ocultas: o lembrete chega junto com os nomes.
 const SEGREDO = 'Informação oculta: não diga no chat nem no painel os nomes destas cartas; só a quantidade.';
 
 const AJUDA = `O QUE VOCÊ PODE FAZER (ferramentas)
 - Ler: ver_mesa, ver_minha_mao, ver_historico, ler_carta; buscar_no_grimorio e olhar_topo só quando um efeito mandar.
+- Combate: atacar (declara atacantes e vira) e bloquear (diz qual atacante uma permanente sua bloqueia). A pessoa faz o mesmo com os botões "Virar atacando" e "Bloquear" na carta; o resultado aparece em ver_mesa, no campo combate.
+- Vidência (scry): olhar_topo para ver, e mover_carta com destino "fundo" para as cartas que vão ao fundo (as outras ficam no topo).
 - Cartas: comprar, jogar_carta, mover_carta (entre as suas zonas), resolver_pilha, virar, desvirar, revelar_carta, enviar_para_mesa, anexar (equipamentos e auras), transformar, embaralhar, triturar, revelar_topo, revelar_ate.
 - Na carta: marcadores, definir_pt (força/resistência), anotar (nota visível), criar_ficha.
 - Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
@@ -112,7 +114,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
 
   /* ----- Leitura ----- */
   ferramenta('ver_mesa', 'Ver a mesa',
-    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez e a etapa do turno. LEIA desdeSuaUltimaJogada antes de agir: é o histórico, em ordem, de tudo o que a pessoa fez desde a sua última jogada. Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
+    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez e a etapa do turno. LEIA desdeSuaUltimaJogada antes de agir: é o histórico, em ordem, de tudo o que a pessoa fez desde a sua última jogada. Em combate, o campo combate mostra os atacantes e quem bloqueia cada um. Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
     {
       com_texto: z.boolean().optional().describe('true para incluir o texto das cartas (gasta mais). Por padrão vem só nome, custo, tipo e força/resistência.'),
       desde: z.number().int().optional().describe('Número da última revisão que você viu (vem em "revisão" no [mesa] de cada jogada e em ver_mesa). Se nada mudou desde então, a resposta é curtíssima.')
@@ -209,6 +211,16 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     'Desvira permanentes do campo. Sem uids, desvira todas as suas (etapa de desvirar da sua vez).',
     { uids: z.array(uid).max(30).optional().describe('Lista de uids a desvirar. Vazio ou ausente: todas as suas.') }, {},
     ({ uids }) => jogada((m, a) => (uids && uids.length ? L.virar(m, a, uids, false) : L.desvirarTudo(m, a))));
+
+  ferramenta('atacar', 'Declarar atacantes',
+    'Declara atacantes na sua vez: marca as permanentes como atacando (a pessoa vê "atacando" na carta) e as vira, a menos que virar seja false (vigilância). Leva o turno à etapa de combate. Depois leia o campo combate de ver_mesa para saber quem a pessoa escolheu para bloquear cada atacante, sem perguntar no chat. O dano você resolve com ajustar_vida / dano_comandante.',
+    { uids: z.array(uid).min(1).max(30).describe('Permanentes suas que atacam.'), virar: z.boolean().default(true).describe('false para atacar sem virar (vigilância).') }, {},
+    ({ uids, virar }) => jogada((m, a) => L.atacar(m, a, uids, virar ?? true)));
+
+  ferramenta('bloquear', 'Declarar bloqueio',
+    'Diz qual atacante da pessoa uma permanente sua bloqueia (aparece "bloqueia X" na carta). Vários bloqueadores podem bloquear o mesmo atacante. Sem atacante_uid, a permanente deixa de bloquear. Veja os atacantes em ver_mesa, campo combate.',
+    { bloqueador_uid: uid.describe('Permanente sua que bloqueia.'), atacante_uid: z.string().min(1).optional().describe('uid do atacante bloqueado. Omita para não bloquear.') }, {},
+    ({ bloqueador_uid, atacante_uid }) => jogada((m, a) => L.bloquear(m, a, bloqueador_uid, atacante_uid)));
 
   ferramenta('ajustar_vida', 'Ajustar vida',
     'Muda a vida de você ou do oponente. delta negativo tira, positivo soma. Para dano de combate causado pelo comandante, use dano_comandante.',
@@ -339,6 +351,8 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     mover_carta: { forma: z.object({ uid, destino: z.enum(['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando', 'pilha']) }), roda: (m, a, x) => L.moverCarta(m, a, x.uid, x.destino) },
     virar: { forma: z.object({ uids: z.array(uid).min(1).max(30) }), roda: (m, a, x) => L.virar(m, a, x.uids, true) },
     desvirar: { forma: z.object({ uids: z.array(uid).max(30).optional() }), roda: (m, a, x) => (x.uids?.length ? L.virar(m, a, x.uids, false) : L.desvirarTudo(m, a)) },
+    atacar: { forma: z.object({ uids: z.array(uid).min(1).max(30), virar: z.boolean().optional() }), roda: (m, a, x) => L.atacar(m, a, x.uids, x.virar ?? true) },
+    bloquear: { forma: z.object({ bloqueador_uid: uid, atacante_uid: z.string().min(1).optional() }), roda: (m, a, x) => L.bloquear(m, a, x.bloqueador_uid, x.atacante_uid) },
     ajustar_vida: { forma: z.object({ jogador: quem, delta: z.number().int(), motivo: z.string().max(120).optional() }), roda: (m, a, x) => L.ajustarVida(m, a, x.jogador, x.delta, x.motivo) },
     ajustar_veneno: { forma: z.object({ jogador: quem, delta: z.number().int() }), roda: (m, a, x) => L.ajustarVeneno(m, a, x.jogador, x.delta) },
     dano_comandante: { forma: z.object({ comandante_uid: uid, quem_recebe: quem, quantidade: z.number().int().min(1).max(999) }), roda: (m, a, x) => L.danoComandante(m, a, x.comandante_uid, x.quem_recebe, x.quantidade) },
