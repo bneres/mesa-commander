@@ -806,7 +806,10 @@ function htmlCarta(ji, inst, opc = {}) {
   const ptb = ptAlterado(inst) && ptDe(inst) && (imgFicha || (!inst.ficha && c && (opc.grande ? c.img : c.imgP))) ? `<span class="ptb mod" title="Força/resistência atual">${esc(ptDe(inst))}</span>` : '';
   const nota = inst.nota ? `<span class="nota-tag" title="${esc(inst.nota)}">${esc(inst.nota)}</span>` : '';
   const dono = inst.donoOriginal !== undefined && J(inst.donoOriginal) ? `<span class="dono-tag" title="Dono: ${esc(J(inst.donoOriginal).nome)}">de ${esc(J(inst.donoOriginal).nome)}</span>` : '';
-  const attrs = opc.estatica ? 'style="width:100%;height:auto;aspect-ratio:63/88;cursor:default"' : `data-a="ver" data-j="${ji}" data-u="${inst.uid}"`;
+  // ampliar: carta estática que abre a visão grande com o texto (vidência, reveladas); `voltar` diz qual janela reabrir
+  const estatico = 'width:100%;height:auto;aspect-ratio:63/88';
+  const attrs = opc.ampliar ? `style="${estatico};cursor:zoom-in" data-a="ampliar" data-j="${ji}" data-u="${inst.uid}" data-v="${opc.ampliar}"`
+    : opc.estatica ? `style="${estatico};cursor:default"` : `data-a="ver" data-j="${ji}" data-u="${inst.uid}"`;
   return `<div class="carta ${inst.virada ? 'virada' : ''} ${inst.revelada ? 'rev' : ''}" ${attrs} title="${esc(nomeDe(inst))}">${face}${rev}${dono}${nota}${cont ? `<div class="conts">${cont}</div>` : ''}${ptb}${girar}${imp}</div>`;
 }
 
@@ -878,6 +881,23 @@ function htmlJogador(ji) {
   ${jog.controle === 'ia'
     ? `<div class="mao mao-ia"><span class="sutil">Mão de ${esc(jog.nome)} (oculta)</span>${jog.zonas.mao.map(x => x.revelada ? htmlCarta(ji, x) : '<div class="carta"><div class="verso"></div></div>').join('') || '<span class="vazio">vazia</span>'}</div>`
     : !jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
+}
+
+// Visão grande de uma carta (imagem e texto) aberta de dentro de outra janela; "Voltar" reabre a janela de origem
+function modalAmpliar(ji, uid, voltar) {
+  const a = acharInst(J(ji), uid); if (!a) return fecharModal();
+  const inst = a.inst, c = cartaDe(inst);
+  const imagem = inst.ficha ? htmlCarta(ji, { ...inst, virada: false, cont: {} }, { estatica: true, grande: true })
+    : !c?.img ? htmlCarta(ji, { ...inst, virada: false, cont: {} }, { estatica: true })
+    : `<img src="${esc(inst.verso && c.imgVerso ? c.imgVerso : c.img)}" alt="${esc(c.nome)}">`;
+  const fi = inst.ficha ? fichaFace(inst) : null;
+  const info = fi ? `<div><b>${esc(fi.tipo || 'Ficha')}</b>${ptDe(inst) ? ' · ' + esc(ptDe(inst)) : ''}</div>${fi.texto ? `<div class="oracle">${esc(fi.texto)}</div>` : ''}`
+    : c ? `<div><b>${esc(c.tipo)}</b>${ptDe(inst) ? ` · ${esc(ptDe(inst))}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : '';
+  abrirModal(`<h3><span>${esc(nomeDe(inst))}${c?.custo ? ` <span class="sutil">${esc(c.custo)}</span>` : ''}</span><button class="min" data-a="voltarAmpliar" data-v="${esc(voltar)}">Voltar</button></h3>
+    <div class="det"><div>${imagem}</div>
+      <div style="display:grid;gap:12px;align-content:start">${info}
+        ${(c?.link || fi?.link || '').startsWith('https://') ? `<a href="${esc(c?.link || fi.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
+      </div></div>`);
 }
 
 // Detalhe de uma carta que está na pilha: imagem grande, texto, alvo e os destinos para resolver
@@ -1058,8 +1078,8 @@ function modalTopoReveladas() {
   if (!vivas.length) return fecharModal();
   const dest = [['mao', 'Mão'], ['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio'], ['fundo', 'Fundo']];
   abrirModal(`<h3><span>Reveladas (${vivas.length})</span>${btFechar}</h3>
-    <p class="sutil">Escolha o destino de cada carta. As que sobrarem podem ir juntas para o fundo (em ordem aleatória) ou o cemitério.</p>
-    <div class="cartas">${vivas.map(x => `<div style="width:var(--cw)">${htmlCarta(topoRev.ji, x, { estatica: true })}
+    <p class="sutil">Escolha o destino de cada carta. As que sobrarem podem ir juntas para o fundo (em ordem aleatória) ou o cemitério. Toque numa carta para ampliar e ler o texto.</p>
+    <div class="cartas">${vivas.map(x => `<div style="width:var(--cw)">${htmlCarta(topoRev.ji, x, { estatica: true, ampliar: 'topo' })}
       <div class="acoes">${dest.map(([d, r]) => `<button class="min" data-a="topoMover" data-u="${esc(x.uid)}" data-d="${d}">${r}</button>`).join('')}</div></div>`).join('')}</div>
     <div class="acoes"><button data-a="topoResto" data-d="fundo">Resto → fundo (aleatório)</button><button data-a="topoResto" data-d="cemiterio">Resto → cemitério</button></div>`);
 }
@@ -1078,10 +1098,20 @@ function modalScryCartas() {
   if (!vivas.length) { scry = null; return fecharModal(); }
   const nFundo = vivas.filter(x => scry.fundo.has(x.uid)).length;
   abrirModal(`<h3><span>Vidência: ${vivas.length} do topo</span>${btFechar}</h3>
-    <p class="sutil">Da esquerda para a direita: a primeira é a do topo. As que ficam no topo mantêm esta ordem; as que vão ao fundo também.</p>
-    <div class="cartas">${vivas.map(x => { const f = scry.fundo.has(x.uid); return `<div style="width:var(--cw)">${htmlCarta(scry.ji, x, { estatica: true })}
+    <p class="sutil">Da esquerda para a direita: a primeira é a do topo. As que ficam no topo mantêm esta ordem; as que vão ao fundo também. Toque numa carta para ampliar e ler o texto.</p>
+    <div class="cartas">${vivas.map(x => { const f = scry.fundo.has(x.uid); return `<div style="width:var(--cw)">${htmlCarta(scry.ji, x, { estatica: true, ampliar: 'scry' })}
       <div class="acoes"><button class="min ${f ? '' : 'pri'}" data-a="scryEscolher" data-u="${esc(x.uid)}" data-d="topo">Topo</button><button class="min ${f ? 'pri' : ''}" data-a="scryEscolher" data-u="${esc(x.uid)}" data-d="fundo">Fundo</button></div></div>`; }).join('')}</div>
     <div class="acoes"><button data-a="fechar">Cancelar (nada muda)</button><button class="pri" data-a="scryConfirmar">Confirmar (${vivas.length - nFundo} no topo, ${nFundo} no fundo)</button></div>`);
+}
+// Resultado de "Revelar até…": as cartas reveladas (as que ficaram para trás podem já ter mudado de zona)
+let reveladasAte = null; // { ji, uids, achadas: Set(uid), faltou }
+function modalReveladasAte() {
+  const { ji, uids, achadas, faltou } = reveladasAte;
+  const cartas = uids.map(u => acharInst(J(ji), u)).filter(Boolean).map(a => a.inst);
+  abrirModal(`<h3><span>Reveladas (${cartas.length})</span>${btFechar}</h3>
+    ${cartas.length ? '<p class="sutil">Toque numa carta para ampliar e ler o texto.</p>' : ''}
+    <div class="cartas">${cartas.map(x => `<div style="width:var(--cw)">${htmlCarta(ji, x, { estatica: true, ampliar: 'ate' })}${achadas.has(x.uid) ? '<div class="sutil" style="text-align:center">achada</div>' : ''}</div>`).join('') || '<span class="vazio">Grimório vazio.</span>'}</div>
+    ${faltou ? `<p class="mau">${esc(faltou)}</p>` : ''}`);
 }
 function modalRevelarAte(ji) {
   const tipos = [['Creature', 'Criatura'], ['Land', 'Terreno'], ['nonland', 'Não terreno'], ['Artifact', 'Artefato'], ['Enchantment', 'Encantamento'],
@@ -2107,9 +2137,15 @@ const acoes = {
       if (dAch) achadas.forEach(x => mover(ji, x.uid, dAch));
       if (dResto) resto.forEach(x => mover(ji, x.uid, dResto));
     });
-    abrirModal(`<h3><span>Reveladas (${reveladas.length})</span>${btFechar}</h3>
-      <div class="cartas">${reveladas.map(x => `<div style="width:var(--cw)">${htmlCarta(ji, x, { estatica: true })}${achadas.includes(x) ? '<div class="sutil" style="text-align:center">achada</div>' : ''}</div>`).join('') || '<span class="vazio">Grimório vazio.</span>'}</div>
-      ${achadas.length < quer ? `<p class="mau">Só achei ${achadas.length} de ${quer}: o grimório acabou.</p>` : ''}`);
+    reveladasAte = { ji, uids: reveladas.map(x => x.uid), achadas: new Set(achadas.map(x => x.uid)), faltou: achadas.length < quer ? `Só achei ${achadas.length} de ${quer}: o grimório acabou.` : '' };
+    modalReveladasAte();
+  },
+  ampliar: d => modalAmpliar(+d.j, d.u, d.v),
+  voltarAmpliar: d => {
+    if (d.v === 'scry' && scry) modalScryCartas();
+    else if (d.v === 'topo' && topoRev) modalTopoReveladas();
+    else if (d.v === 'ate' && reveladasAte) modalReveladasAte();
+    else fecharModal();
   },
   ficha: d => modalFicha(+d.j),
   revelar: d => {
