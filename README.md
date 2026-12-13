@@ -23,6 +23,8 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Revelar até…** O botão "Revelar até…" de cada jogador revela o grimório até achar um tipo (criatura, terreno, não terreno, artefato…), mostra as cartas e já leva a achada e as outras aonde você escolher.
 
+**Vidência (scry).** O botão "Vidência (scry)" de cada jogador mostra, só na sua tela, as N cartas do topo do grimório e deixa escolher, carta a carta, se ficam no topo ou vão ao fundo. O histórico registra só quantas ficaram em cada lugar, sem os nomes. "Cancelar" não muda nada. O Claude faz o mesmo com `olhar_topo` e `mover_carta` (destino `fundo`).
+
 **Status.** Cada jogador tem contadores de veneno, radiação e "Anel te tenta" (0 a 4), e botões de bênção da cidade e monarca (👑, só um jogador por vez). A mesa só registra; os efeitos você aplica. O Claude usa a ferramenta `status`.
 
 **Equipar e auras.** No detalhe de uma carta do campo, "Equipar / anexar" prende a carta a outra permanente (sua ou do oponente); ela aparece junto da carta que a recebe. Se a carta que recebe sair do campo, o anexo é solto. O Claude usa a ferramenta `anexar`.

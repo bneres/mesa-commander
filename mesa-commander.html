@@ -845,7 +845,7 @@ function htmlJogador(ji) {
         <button data-a="desvirarTudo" data-j="${ji}">Desvirar tudo</button>
         <button data-a="buscar" data-j="${ji}">${jog.maoOculta ? 'Jogar carta' : 'Buscar no grimório'}</button>
         <button data-a="ficha" data-j="${ji}">Criar ficha</button>
-        ${jog.maoOculta ? '' : `<button data-a="topo" data-j="${ji}">Triturar / revelar topo</button><button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
+        ${jog.maoOculta ? '' : `<button data-a="scry" data-j="${ji}">Vidência (scry)</button><button data-a="topo" data-j="${ji}">Triturar / revelar topo</button><button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
       </div>
     </div>
     <div class="campo">
@@ -1017,6 +1017,26 @@ function modalTopoReveladas() {
     <div class="cartas">${vivas.map(x => `<div style="width:var(--cw)">${htmlCarta(topoRev.ji, x, { estatica: true })}
       <div class="acoes">${dest.map(([d, r]) => `<button class="min" data-a="topoMover" data-u="${esc(x.uid)}" data-d="${d}">${r}</button>`).join('')}</div></div>`).join('')}</div>
     <div class="acoes"><button data-a="topoResto" data-d="fundo">Resto → fundo (aleatório)</button><button data-a="topoResto" data-d="cemiterio">Resto → cemitério</button></div>`);
+}
+// Vidência (scry): olha as N do topo só na sua tela e escolhe, para cada uma, se fica no topo ou vai ao fundo.
+// Os nomes não vão ao histórico (só quantas ficaram no topo e quantas foram ao fundo).
+let scry = null; // { ji, uids, fundo: Set(uid) }
+function modalScry(ji) {
+  abrirModal(`<h3><span>Vidência (${esc(J(ji).nome)})</span>${btFechar}</h3>
+    <p class="sutil">Olha as cartas do topo do grimório (só você vê) e escolhe quais ficam no topo e quais vão para o fundo.</p>
+    <div class="form"><label>Quantas cartas<input id="scQtd" type="number" min="1" max="20" value="1"></label></div>
+    <div class="acoes"><button class="pri" data-a="scryOlhar" data-j="${ji}">Olhar</button></div>`);
+}
+function modalScryCartas() {
+  const jog = J(scry.ji);
+  const vivas = scry.uids.map(u => jog.zonas.grimorio.find(x => x.uid === u)).filter(Boolean);
+  if (!vivas.length) { scry = null; return fecharModal(); }
+  const nFundo = vivas.filter(x => scry.fundo.has(x.uid)).length;
+  abrirModal(`<h3><span>Vidência: ${vivas.length} do topo</span>${btFechar}</h3>
+    <p class="sutil">Da esquerda para a direita: a primeira é a do topo. As que ficam no topo mantêm esta ordem; as que vão ao fundo também.</p>
+    <div class="cartas">${vivas.map(x => { const f = scry.fundo.has(x.uid); return `<div style="width:var(--cw)">${htmlCarta(scry.ji, x, { estatica: true })}
+      <div class="acoes"><button class="min ${f ? '' : 'pri'}" data-a="scryEscolher" data-u="${esc(x.uid)}" data-d="topo">Topo</button><button class="min ${f ? 'pri' : ''}" data-a="scryEscolher" data-u="${esc(x.uid)}" data-d="fundo">Fundo</button></div></div>`; }).join('')}</div>
+    <div class="acoes"><button data-a="fechar">Cancelar (nada muda)</button><button class="pri" data-a="scryConfirmar">Confirmar (${vivas.length - nFundo} no topo, ${nFundo} no fundo)</button></div>`);
 }
 function modalRevelarAte(ji) {
   const tipos = [['Creature', 'Criatura'], ['Land', 'Terreno'], ['nonland', 'Não terreno'], ['Artifact', 'Artefato'], ['Enchantment', 'Encantamento'],
@@ -1937,6 +1957,24 @@ const acoes = {
   buscar: d => modalBusca(+d.j),
   revelarAte: d => modalRevelarAte(+d.j),
   topo: d => modalTopo(+d.j),
+  scry: d => modalScry(+d.j),
+  scryOlhar: d => {
+    const ji = +d.j, g = J(ji).zonas.grimorio;
+    if (!g.length) { fecharModal(); return mostrarAviso('O grimório está vazio.'); }
+    const n = Math.max(1, Math.min(+$('#scQtd').value || 1, 20, g.length));
+    scry = { ji, uids: g.slice(0, n).map(x => x.uid), fundo: new Set() };
+    modalScryCartas();
+  },
+  scryEscolher: d => { if (!scry) return; if (d.d === 'fundo') scry.fundo.add(d.u); else scry.fundo.delete(d.u); modalScryCartas(); },
+  scryConfirmar: () => {
+    if (!scry) return;
+    const { ji, uids, fundo } = scry, jog = J(ji), g = jog.zonas.grimorio;
+    const vivas = uids.map(u => g.find(x => x.uid === u)).filter(Boolean);
+    const baixo = vivas.filter(x => fundo.has(x.uid));
+    agir(() => { jog.zonas.grimorio = [...g.filter(x => !baixo.includes(x)), ...baixo]; },
+      `${jog.nome}: vidência ${vivas.length} (${vivas.length - baixo.length} no topo, ${baixo.length} no fundo)`);
+    scry = null; fecharModal();
+  },
   triturarIr: d => {
     const ji = +d.j, jog = J(ji), n = Math.max(1, Math.min(50, +$('#tpQtd').value || 1));
     const top = jog.zonas.grimorio.slice(0, n);
