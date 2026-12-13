@@ -1222,6 +1222,8 @@ function cartaParaIA(jog, inst, comTexto) {
   if (inst.donoOriginal !== undefined) o.dono = J(inst.donoOriginal)?.nome;
   if (inst.virada) o.virada = true;
   if (inst.revelada) o.revelada = true;
+  if (inst.atacando) o.atacando = true;
+  if (inst.bloqueia) { const b = instPorUid(inst.bloqueia); if (b) o.bloqueia = { uid: inst.bloqueia, nome: nomeDe(b) }; }
   if (inst.verso) o.transformada = true;
   if (inst.anexa) { const h = acharEmQualquer(inst.anexa); o.anexadaA = { uid: inst.anexa, nome: h ? nomeDe(h.inst) : '?' }; }
   const filhos = estado.jogadores.flatMap(x => x.zonas.campo).filter(y => y.anexa === inst.uid).map(y => ({ uid: y.uid, nome: nomeDe(y) }));
@@ -1258,6 +1260,10 @@ function estadoParaIA(ji) {
     turno: estado.turno, vezDe: J(estado.vez).nome, ehSuaVez: estado.vez === ji,
     primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0,
     voce: lado(J(ji), true), oponente: lado(J(oi), false),
+    ...(atacantes().length ? { combate: atacantes().map(x => ({
+      atacante: { uid: x.uid, nome: nomeDe(x), ...(ptDe(x) ? { pt: ptDe(x) } : {}) },
+      bloqueadaPor: estado.jogadores.flatMap(j => j.zonas.campo).filter(y => y.bloqueia === x.uid).map(y => ({ uid: y.uid, nome: nomeDe(y), ...(ptDe(y) ? { pt: ptDe(y) } : {}) }))
+    })) } : {}),
     ultimosEventos: estado.log.slice(0, 10).map(l => l.replace(/^\d\d:\d\d · /, ''))
   });
 }
@@ -1273,11 +1279,13 @@ O que é oculto: do oponente você vê só quantas cartas ele tem na mão e no g
 
 A sua vez, nesta ordem: desvirar_tudo; comprar 1 (salvo no primeiro turno de quem começa); fase principal (terreno, mágicas); combate; segunda fase principal; no fim, descarte até ficar com 7 e chame encerrar com passar_vez = true. Lembre e aplique os gatilhos de manutenção, de compra e de fim de turno das suas cartas.
 
-Combate na sua vez: declare os atacantes virando-os com virar_carta (salvo vigilância). Depois use perguntar_jogador dizendo quem ataca (nome, poder/resistência) e perguntando como o oponente bloqueia e se ele responde. Com a resposta, resolva tudo você mesmo: dano no oponente com ajustar_contador, ou com dano_de_comandante quando quem bate é o seu comandante (nunca registre o mesmo dano nas duas); criaturas mortas dos dois lados vão para o cemitério com mover_carta. Na sua vez, quem registra o resultado do combate é você.
+Combate na sua vez: declare os atacantes com atacar (ele já vira, salvo virar=false por vigilância; a pessoa vê "atacando" na carta). A pessoa marca na mesa quem bloqueia cada atacante: leia o campo combate de ver_mesa. Use perguntar_jogador só se ela ainda não tiver marcado os bloqueios ou para saber se ela responde com algo. Com os bloqueios, resolva tudo você mesmo: dano no oponente com ajustar_contador, ou com dano_de_comandante quando quem bate é o seu comandante (nunca registre o mesmo dano nas duas); criaturas mortas dos dois lados vão para o cemitério com mover_carta. Na sua vez, quem registra o resultado do combate é você.
 
-Na vez do oponente: ele joga sozinho e registra o resultado do combate dele. Você entra quando ele fala com você: declare bloqueios dizendo qual criatura sua bloqueia qual atacante, use as respostas que tiver (instantâneas, habilidades) e chame encerrar sem passar a vez. Se não tiver nada útil a fazer, só encerre.
+Na vez do oponente: ele joga sozinho e registra o resultado do combate dele. Você entra quando ele fala com você: veja os atacantes dele no campo combate de ver_mesa e declare os bloqueios com bloquear (qual criatura sua bloqueia qual atacante), use as respostas que tiver (instantâneas, habilidades) e chame encerrar sem passar a vez. Se não tiver nada útil a fazer, só encerre.
 
 Perguntas: use perguntar_jogador quando a decisão é do oponente (bloqueios, escolhas dele, sacrifícios dele, se ele responde a algo importante seu) ou quando falta uma informação que a mesa não mostra. Não pergunte o que você mesmo pode decidir.
+
+Segredo: nunca escreva nas frases do painel os nomes das cartas da sua mão ou do seu grimório, nem o que comprou ou pretende jogar; diga só a quantidade ("comprei 1"). Cite uma carta apenas quando ela for jogada, descartada ou revelada. Errou uma jogada? Avise a pessoa: ela tem o botão Desfazer no topo da mesa.
 
 Jogue para ganhar, com boas jogadas e sem trapacear. Fale em português do Brasil e seja breve: antes de cada grupo de ações, escreva uma frase dizendo o que vai fazer, em linguagem de mesa. Termine sempre chamando encerrar.`;
 
@@ -1292,7 +1300,11 @@ const FERRAMENTAS_IA = [
   ferramenta('comprar', 'Compra cartas do topo do seu grimório para a sua mão.', { quantidade: { type: 'integer' } }),
   ferramenta('mover_carta', 'Move uma carta pelo uid. Suas cartas: de qualquer zona para qualquer destino (campo = baixar ou conjurar do comando; comando só para o seu comandante). Cartas do oponente: só as que estão no campo, quando um efeito seu destruir, exilar ou devolver, ou quando morrem no seu combate; vão para as zonas do dono. topo e fundo são o topo e o fundo do grimório do dono.',
     { uid: tUid, destino: { type: 'string', enum: ['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando'] } }),
-  ferramenta('virar_carta', 'Vira (para pagar mana, atacar ou ativar) ou desvira uma permanente que está no campo.', { uid: tUid, virada: { type: 'boolean' } }),
+  ferramenta('virar_carta', 'Vira (para pagar mana ou ativar habilidades) ou desvira uma permanente que está no campo. Para atacar, use atacar.', { uid: tUid, virada: { type: 'boolean' } }),
+  ferramenta('atacar', 'Declara atacantes na sua vez: marca as permanentes como atacando (a pessoa vê na carta) e as vira, a menos que virar seja false (vigilância). Leva o turno à etapa de combate. Depois leia o campo combate de ver_mesa para saber quem a pessoa escolheu para bloquear cada atacante.',
+    { uids: { type: 'array', items: { type: 'string' }, description: 'uids das suas permanentes que atacam' }, virar: { type: 'boolean' } }),
+  ferramenta('bloquear', 'Diz qual atacante da pessoa uma permanente sua bloqueia (aparece "bloqueia X" na carta). Vários bloqueadores podem bloquear o mesmo atacante. Com atacante_uid vazio (""), a permanente deixa de bloquear.',
+    { bloqueador_uid: tUid, atacante_uid: { type: 'string', description: 'uid do atacante bloqueado; "" para não bloquear' } }),
   ferramenta('desvirar_tudo', 'Desvira todas as suas permanentes (etapa de desvirar da sua vez).'),
   ferramenta('ajustar_contador', 'Muda a vida ou o veneno de você ou do oponente. delta negativo tira, positivo soma.',
     { jogador: { type: 'string', enum: ['eu', 'oponente'] }, contador: { type: 'string', enum: ['vida', 'veneno'] }, delta: { type: 'integer' }, motivo: { type: 'string' } }),
@@ -1315,7 +1327,7 @@ const FERRAMENTAS_IA = [
     { resumo: { type: 'string', description: 'Uma ou duas frases para o oponente.' }, passar_vez: { type: 'boolean' } })
 ];
 // Ferramentas que mudam a mesa (aparecem no painel como ação)
-const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'revelar_carta', 'enviar_para_mesa', 'anexar', 'status', 'transformar', 'embaralhar', 'mulligan']);
+const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'atacar', 'bloquear', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'revelar_carta', 'enviar_para_mesa', 'anexar', 'status', 'transformar', 'embaralhar', 'mulligan']);
 
 function acharEmQualquer(uid) {
   for (let i = 0; i < estado.jogadores.length; i++) {
@@ -1369,6 +1381,25 @@ async function executarFerramenta(ji, nome, ent) {
       const a = noCampo(ent.uid); if (!a) return erro('Essa carta não está no campo.');
       agir(() => { a.inst.virada = !!ent.virada; });
       return ok(`${nomeDe(a.inst)} ${ent.virada ? 'virada' : 'desvirada'}.`);
+    }
+    case 'atacar': {
+      if (estado.vez !== ji) return erro('Só dá para atacar na sua vez.');
+      const alvos = (ent.uids || []).map(noCampo);
+      if (!alvos.length || alvos.some(a => !a || a.ji !== ji)) return erro('atacar só vale para permanentes suas que estão no campo.');
+      const vira = ent.virar !== false;
+      agir(() => {
+        alvos.forEach(a => { a.inst.atacando = true; if (vira) a.inst.virada = true; });
+        if (ETAPAS.findIndex(e => e[0] === estado.etapa) < ETAPAS.findIndex(e => e[0] === 'combate')) estado.etapa = 'combate';
+      }, `${eu.nome} ataca com ${alvos.map(a => nomeDe(a.inst)).join(', ')}${vira ? '' : ' (sem virar)'}`);
+      return ok(`Atacando com: ${alvos.map(a => nomeDe(a.inst)).join(', ')}. A pessoa marca os bloqueios na mesa: leia o campo combate de ver_mesa.`);
+    }
+    case 'bloquear': {
+      const b = noCampo(ent.bloqueador_uid); if (!b || b.ji !== ji) return erro('Só dá para bloquear com permanentes suas que estão no campo.');
+      if (!ent.atacante_uid) { agir(() => { delete b.inst.bloqueia; }, `${nomeDe(b.inst)} não bloqueia`); return ok(`${nomeDe(b.inst)} não bloqueia mais.`); }
+      const at = noCampo(ent.atacante_uid);
+      if (!at || !at.inst.atacando || at.ji === ji) return erro('Esse não é um atacante da pessoa agora. Veja o campo combate de ver_mesa.');
+      agir(() => { b.inst.bloqueia = at.inst.uid; }, `${eu.nome}: ${nomeDe(b.inst)} bloqueia ${nomeDe(at.inst)}`);
+      return ok(`${nomeDe(b.inst)} bloqueia ${nomeDe(at.inst)}.`);
     }
     case 'desvirar_tudo':
       agir(() => eu.zonas.campo.forEach(x => { x.virada = false; }), `${eu.nome} desvirou tudo`);
