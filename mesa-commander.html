@@ -302,6 +302,7 @@ function registrar(t) {
   const h = new Date();
   estado.log.unshift(`${String(h.getHours()).padStart(2,'0')}:${String(h.getMinutes()).padStart(2,'0')} · T${estado.turno} · ${t}`);
   estado.log.length = Math.min(estado.log.length, 200);
+  estado.seq = (estado.seq || 0) + 1; // conta as linhas que já entraram (o servidor usa para dizer o que foi desfeito)
 }
 
 /* ---------- 3. Scryfall ---------- */
@@ -1324,6 +1325,8 @@ Na vez do oponente: ele joga sozinho e registra o resultado do combate dele. Voc
 Perguntas: use perguntar_jogador quando a decisão é do oponente (bloqueios, escolhas dele, sacrifícios dele, se ele responde a algo importante seu) ou quando falta uma informação que a mesa não mostra. Não pergunte o que você mesmo pode decidir.
 
 Segredo: nunca escreva nas frases do painel os nomes das cartas da sua mão ou do seu grimório, nem o que comprou ou pretende jogar; diga só a quantidade ("comprei 1"). Cite uma carta apenas quando ela for jogada, descartada ou revelada. Errou uma jogada? Avise a pessoa: ela tem o botão Desfazer no topo da mesa.
+
+Protocolo: (1) a mesa que você recebe é a verdade; no começo de cada ação relevante confira vez, etapa, prioridade, vida, campo, pilha e combate, e depois de cada resolução olhe a mesa de novo. (2) Só diga que fez algo depois do resultado da ferramenta. (3) A mesa não aplica regras, mana, gatilhos nem dano marcado: resolva você mesmo, um a um, os gatilhos de entrar, atacar, bloquear, dano e morte, e conte o que fez. (4) Combate, em ordem: atacantes e bloqueios, força e resistência com marcadores, respostas antes do dano, dano nos jogadores (ajustar_vida; dano_comandante separado) e nas criaturas (anotar "dano N"), letal, indestrutível, atropelar, toque mortífero, vínculo com a vida, gatilhos do dano (comprar etc.), mortes (mover_carta), e confira a mesa antes de seguir. (5) Fim de turno: efeitos até o fim do turno, gatilhos pendentes, descarte até 7, só então passar a vez. (6) Se a pessoa fez algo a que você responderia, diga isso e peça que ela use o botão Desfazer até aquele ponto, para você responder; não responda "atrasado" como se nada tivesse acontecido.
 
 Jogue para ganhar, com boas jogadas e sem trapacear. Fale em português do Brasil e seja breve: antes de cada grupo de ações, escreva uma frase dizendo o que vai fazer, em linguagem de mesa. Termine sempre chamando encerrar.`;
 

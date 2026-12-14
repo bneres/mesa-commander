@@ -17,7 +17,7 @@ export interface ApiPartida {
   // Aplica uma jogada numa cópia do estado. Se fn lançar erro, nada é gravado.
   mutar<T>(fn: (m: Mesa, revisao: number) => T): Promise<T>;
   // Volta a última jogada da IA, se a mesa não gravou nada depois dela.
-  desfazer(): Promise<string>;
+  desfazer(opcoes: { passos?: number; ate?: string }): Promise<string>;
 }
 
 // O essencial vem primeiro: há clientes que cortam as instruções longas pelo meio.
@@ -25,11 +25,10 @@ const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) 
 
 SEMPRE:
 1. SEGREDO: nunca escreva no chat nem em "mensagem" os nomes das cartas da sua mão ou do seu grimório, nem o que comprou ou pretende jogar. Diga só a quantidade ("comprei 1"). Cite uma carta apenas quando ela for jogada, descartada ou revelada.
-2. Antes de agir, chame ver_mesa e leia desdeSuaUltimaJogada: é o histórico do que a pessoa fez.
-3. Errou? Use desfazer. Se a pessoa já mexeu depois, peça que ela toque em "Desfazer" na mesa.
-4. A mesa NÃO aplica regras nem controla mana: siga as regras oficiais e pague custos virando terrenos com "virar".
+2. Antes de agir, chame ver_mesa e leia desdeSuaUltimaJogada (o que a pessoa fez). A mesa é a verdade: confira de novo depois de cada resolução e só diga que fez algo depois do retorno da ferramenta.
+3. RESPONDER: se a pessoa fez algo (mesmo se já passou a vez) a que você responderia, avise no chat, volte com desfazer (ate: trecho da linha em desdeSuaUltimaJogada) e responda. Serve também para erro seu.
+4. A mesa NÃO aplica regras, mana, gatilhos nem dano marcado: siga as regras oficiais, pague custos com "virar" e resolva cada gatilho e o dano do combate com as ferramentas (comprar, ajustar_vida, dano_comandante, anotar), dizendo o que fez. Veja ajuda.
 5. Não olhe o seu grimório sem um efeito mandar.
-Em dúvida sobre o que dá para fazer, chame ajuda.
 
 SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois resolva o dano você mesmo. Na vez dela, só aja quando ela falar com você.
 INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
@@ -49,7 +48,17 @@ const AJUDA = `O QUE VOCÊ PODE FAZER (ferramentas)
 - Na carta: marcadores, definir_pt (força/resistência), anotar (nota visível), criar_ficha.
 - Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
 - Turno: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem (recado no painel).
-- Corrigir erro: desfazer (a sua última jogada, uma por chamada, só se a pessoa não mexeu depois). Avise a pessoa; não use para voltar atrás de uma escolha depois de ver cartas novas.
+- Voltar atrás: desfazer(passos) ou desfazer(ate: "trecho de uma linha do histórico") volta jogadas suas E da pessoa, em ordem (até 40 passos). Responde listando o que saiu. Avise a pessoa ANTES; não use para voltar atrás de uma escolha depois de ver cartas novas.
+
+PROTOCOLO DA PARTIDA (siga sempre)
+1. Conferir: ver_mesa antes de qualquer ação relevante (quem joga, etapa, prioridade, vida, campo, pilha, combate). Não confie só no que a pessoa escreveu no chat.
+2. Entender o comando pela etapa: "passo" pode ser passar prioridade, etapa ou vez. Se a dúvida mudar a jogada, pergunte. Não avance etapa sem ver se há mágica ou habilidade pendente.
+3. Mágicas e habilidades: confira custo, mana, alvos e restrições. Pense nos gatilhos (entrar, atacar, bloquear, dano, morrer) e resolva cada um com as ferramentas, na ordem. Mágica que admite resposta vai à "pilha" e só depois resolver_pilha.
+4. Combate, nesta ordem: quem ataca e quem defende; cada atacante e bloqueador (campo combate); força/resistência com marcadores e efeitos; respostas antes do dano; dano em jogadores (ajustar_vida; dano_comandante separado) e nas criaturas (anotar "dano N"); letal, indestrutível, atropelar, toque mortífero, vínculo com a vida; gatilhos do dano (comprar etc.); mortes (mover_carta ao cemitério); ver_mesa de novo antes de passar de etapa.
+5. Confirmar: só diga que algo foi feito depois do retorno da ferramenta, e confira todas as consequências.
+6. Fim do turno: efeitos até o fim do turno, gatilhos pendentes, limite de mão (descarte) e só então passar_vez.
+7. Responder a um lance da pessoa: diga o que vai fazer ("vou desfazer até X para responder com Y"), use desfazer(ate: ...), jogue a resposta e deixe a pessoa refazer a jogada dela. Só quando a resposta for legítima pelas regras.
+O que a mesa NÃO faz (você faz à mão e conta ao jogador, sem fingir que foi automático): resolver combate, aplicar dano nas criaturas, disparar gatilhos, validar mana e regras.
 
 O QUE SÓ A PESSOA FAZ NA MESA (peça quando precisar)
 - "Desfazer" (topo da tela): volta passos, inclusive jogadas suas.
@@ -337,10 +346,11 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     { texto: z.string().min(1).max(500) }, {},
     ({ texto }) => jogada((m, a) => L.mensagem(m, a, texto), { exigeJogo: false }));
 
-  ferramenta('desfazer', 'Desfazer a minha última jogada',
-    'Volta a sua última jogada (um executar_acoes inteiro conta como uma). Só funciona se a pessoa não mexeu na mesa depois; chame de novo para voltar mais uma. Serve para corrigir erro: avise a pessoa.',
-    {}, {},
-    () => api.desfazer());
+  ferramenta('desfazer', 'Desfazer jogadas (minhas e da pessoa)',
+    'Volta a mesa para antes de um passo. Sem parâmetros volta 1 passo (um executar_acoes inteiro conta como um; cada ação da pessoa na mesa também). Com passos volta N. Com ate, volta até ANTES da linha mais recente do histórico que contém esse texto (copie um trecho de uma linha de desdeSuaUltimaJogada): é assim que você responde a um lance da pessoa que já passou. A resposta lista o que saiu; confira. Avise a pessoa no chat ANTES de desfazer. Guarda os últimos 40 passos. O histórico e os recados não voltam.',
+    { passos: z.number().int().min(1).max(40).optional().describe('quantos passos voltar (padrão 1)'),
+      ate: z.string().min(2).max(120).optional().describe('trecho de uma linha do histórico: volta até antes dela') }, {},
+    ({ passos, ate }) => api.desfazer({ passos, ate }));
 
   /* ----- Várias jogadas de uma vez ----- */
   // Cada ação usa os mesmos parâmetros da ferramenta de mesmo nome. Tudo ou nada: se uma falhar, nenhuma é aplicada.

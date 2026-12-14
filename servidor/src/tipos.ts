@@ -77,6 +77,7 @@ export interface Estado {
   turno: number;
   vez: number;
   log: string[];
+  seq?: number; // quantas linhas já entraram no log (não diminui; o log guarda só as últimas 200)
   jogadores: Jogador[];
   monarca?: number | null; // índice do jogador que é o monarca (só existe um)
   etapa?: string | null; // etapa do turno (ver ETAPAS em logica.ts)

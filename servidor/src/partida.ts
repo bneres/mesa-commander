@@ -12,9 +12,18 @@ import type { Cartas, CartaInfo, Env, Estado, Mesa } from './tipos';
 interface Meta { revisao: number; criadaEm: number; atualizadoEm: number }
 interface Cliente { escritor: WritableStreamDefaultWriter<Uint8Array>; relogio: ReturnType<typeof setInterval>; limite: ReturnType<typeof setTimeout> }
 
-// Jogadas da IA que dá para desfazer. O histórico e os recados não voltam atrás: ficam fora da foto.
-const MAX_DESFAZER = 10;
-const foto = (e: Estado): Estado => ({ ...e, log: [], mensagens: [] });
+// Passos que dá para desfazer (jogadas da IA e da pessoa, na ordem). O histórico e os recados não voltam atrás: ficam
+// fora da foto, que também deixa de fora as listas do deck (pesadas e imutáveis durante o jogo).
+const MAX_DESFAZER = 40;
+const PESADOS = ['lista', 'itens', 'naoEncontradas', 'tokensIgnorados'];
+const foto = (e: Estado): Estado => ({
+  ...e, log: [], mensagens: [], seq: undefined,
+  jogadores: e.jogadores.map(j => Object.fromEntries(Object.entries(j).filter(([k]) => !PESADOS.includes(k))) as unknown as Estado['jogadores'][number])
+});
+// um passo guardado: a foto de antes e quantas linhas o log tinha então (para dizer o que foi desfeito)
+interface Passo { e: Estado; seq: number }
+const passoDe = (e: Estado): Passo => ({ e: foto(e), seq: e.seq ?? 0 });
+const mudou = (a: Estado, b: Estado) => JSON.stringify(foto(a)) !== JSON.stringify(foto(b));
 const TRINTA_DIAS = 30 * 24 * 3600 * 1000;
 const MAX_CORPO = 2 * 1024 * 1024; // 2 MB: sobra para duas listas de 100 cartas com o cache do Scryfall
 const SSE_MAX_MS = 5 * 60 * 1000; // a conexão de eventos é renovada a cada 5 min (o navegador reconecta sozinho)
@@ -28,8 +37,8 @@ export class Partida extends DurableObject<Env> {
   private meta: Meta = { revisao: 0, criadaEm: 0, atualizadoEm: 0 };
   private estado: Estado | null = null;
   private cartas: Cartas = {};
-  // fotos de antes de cada jogada da IA; qualquer gravação da mesa esvazia a lista
-  private anteriores: Estado[] = [];
+  // fotos de antes de cada passo (da IA ou da pessoa), do mais antigo ao mais novo
+  private anteriores: Passo[] = [];
   private clientes = new Set<Cliente>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -39,7 +48,8 @@ export class Partida extends DurableObject<Env> {
       const [meta, estado] = await Promise.all([ctx.storage.get<Meta>('meta'), ctx.storage.get<Estado>('estado')]);
       if (meta) this.meta = meta;
       if (estado) this.estado = estado;
-      this.anteriores = (await ctx.storage.get<Estado[]>('anteriores')) ?? [];
+      const guardados = (await ctx.storage.get<Array<Passo | Estado>>('anteriores')) ?? [];
+      this.anteriores = guardados.map(x => ('e' in x ? x : { e: x as Estado, seq: 0 }));
       const guardadas = await ctx.storage.list<CartaInfo>({ prefix: 'c:' });
       for (const [k, v] of guardadas) this.cartas[k.slice(2)] = v;
     });
@@ -141,8 +151,12 @@ export class Partida extends DurableObject<Env> {
       this.cartas = {};
     }
     Object.assign(this.cartas, novas);
-    this.estado = corpo.estado as Estado;
-    this.anteriores = []; // a pessoa mexeu: a IA não pode mais desfazer o que fez antes
+    const novo = corpo.estado as Estado;
+    // a jogada da pessoa também vira um passo que a IA pode desfazer; fora do jogo (preparação, partida nova) recomeça do zero
+    if (this.estado && this.estado.fase === 'jogo' && novo.fase === 'jogo') {
+      if (mudou(this.estado, novo)) this.anteriores = [...this.anteriores, passoDe(this.estado)].slice(-MAX_DESFAZER);
+    } else this.anteriores = [];
+    this.estado = novo;
     const agora = Date.now();
     this.meta = { revisao: this.meta.revisao + 1, criadaEm: this.meta.criadaEm || agora, atualizadoEm: agora };
     await this.persistir(idsNovos);
@@ -179,11 +193,8 @@ export class Partida extends DurableObject<Env> {
         // trabalha numa cópia: se a jogada der erro, o estado verdadeiro não muda
         const rascunho = structuredClone(this.estado);
         const resultado = fn({ estado: rascunho, cartas: this.cartas }, this.meta.revisao + 1);
-        const antes = foto(this.estado);
         // só um recado não é jogada a desfazer
-        if (JSON.stringify(antes) !== JSON.stringify(foto(rascunho))) {
-          this.anteriores = [...this.anteriores, antes].slice(-MAX_DESFAZER);
-        }
+        if (mudou(this.estado, rascunho)) this.anteriores = [...this.anteriores, passoDe(this.estado)].slice(-MAX_DESFAZER);
         this.estado = rascunho;
         const agora = Date.now();
         this.meta = { ...this.meta, revisao: this.meta.revisao + 1, atualizadoEm: agora };
@@ -191,16 +202,34 @@ export class Partida extends DurableObject<Env> {
         this.avisar('claude');
         return resultado;
       },
-      desfazer: async () => {
-        const anterior = this.anteriores.at(-1);
-        if (!anterior || !this.estado) throw new ErroJogo('Não há jogada sua para desfazer: ou você ainda não jogou, ou a pessoa mexeu na mesa depois. Peça que ela toque em "Desfazer" na mesa.');
-        this.anteriores = this.anteriores.slice(0, -1);
-        this.estado = { ...anterior, log: [...this.estado.log], mensagens: this.estado.mensagens };
-        registrar(this.estado, criarAtor(this.estado).autor, 'desfez a própria última jogada');
+      desfazer: async ({ passos, ate }) => {
+        const atual = this.estado;
+        if (!atual || !this.anteriores.length) throw new ErroJogo('Não há nada para desfazer.');
+        const seqAtual = atual.seq ?? 0;
+        let n = Math.min(passos ?? 1, this.anteriores.length);
+        if (ate) {
+          // volta até o estado de ANTES da linha mais recente do histórico que contém o texto
+          const k = atual.log.findIndex(l => l.toLowerCase().includes(ate.toLowerCase()));
+          if (k < 0) throw new ErroJogo('Não achei essa linha no histórico recente. Copie um trecho de uma linha de desdeSuaUltimaJogada.');
+          const limite = seqAtual - k - 1;
+          let i = this.anteriores.length - 1;
+          while (i >= 0 && this.anteriores[i].seq > limite) i--;
+          if (i < 0) throw new ErroJogo(`Não dá para voltar até essa linha: só guardo os últimos ${MAX_DESFAZER} passos.`);
+          n = this.anteriores.length - i;
+        }
+        const alvo = this.anteriores[this.anteriores.length - n];
+        const saiu = atual.log.slice(0, Math.max(0, Math.min(seqAtual - alvo.seq, atual.log.length))).map(l => l.replace(/^\d\d:\d\d · /, '')).reverse();
+        this.anteriores = this.anteriores.slice(0, this.anteriores.length - n);
+        this.estado = {
+          ...alvo.e, seq: seqAtual, log: [...atual.log], mensagens: atual.mensagens,
+          jogadores: alvo.e.jogadores.map((j, i) => ({ ...atual.jogadores[i], ...j }))
+        };
+        registrar(this.estado, criarAtor(this.estado).autor, `desfez ${n} passo(s)`);
         this.meta = { ...this.meta, revisao: this.meta.revisao + 1, atualizadoEm: Date.now() };
         await this.persistir();
         this.avisar('claude');
-        return 'Jogada desfeita.\n[mesa] ' + resumoMesa({ estado: this.estado, cartas: this.cartas }, indiceDaIA(this.estado), this.meta.revisao);
+        const lista = saiu.length ? `Saíram do jogo (estas linhas do histórico foram desfeitas):\n${saiu.map(l => '- ' + l).join('\n')}` : 'Não consegui listar as linhas desfeitas: confira com ver_mesa.';
+        return `Desfeito: ${n} passo(s). Confira se voltou até onde queria.\n${lista}\n[mesa] ` + resumoMesa({ estado: this.estado, cartas: this.cartas }, indiceDaIA(this.estado), this.meta.revisao);
       }
     };
   }

@@ -404,10 +404,39 @@ describe('segredo, historico, ajuda e desfazer', () => {
     expect(e.jogadores).toEqual(antes.jogadores);
     expect(e.mensagens).toHaveLength(1);
     expect(e.log[0]).toContain('desfez');
+    // a pessoa mexe depois: o passo dela também pode ser desfeito
     await chamar(cliente, 'ajustar_vida', { jogador: 'eu', delta: -1 });
     const base = await estadoAtual(segredo);
+    base.estado.jogadores[0].vida -= 3;
     await gravarEstado(segredo, base.revisao, base.estado);
-    expect((await chamar(cliente, 'desfazer')).erro).toBe(true);
+    const r2 = await chamar(cliente, 'desfazer');
+    expect(r2.erro, r2.texto).toBe(false);
+    expect((await estadoAtual(segredo)).estado.jogadores[0].vida).toBe(base.estado.jogadores[0].vida + 3);
+  });
+
+  it('desfazer com "ate" volta as jogadas da pessoa para responder a um lance', async () => {
+    const { segredo, cliente } = await novaPartida('desfazer-ate');
+    const inicio = await estadoAtual(segredo);
+    const vida0 = inicio.estado.jogadores[0].vida;
+    // a pessoa faz três jogadas, uma por gravação, cada uma com sua linha no histórico
+    let rev = inicio.revisao, estado = inicio.estado;
+    const falas = ['Bielan: lanca Raio', 'Bielan: ataca com Urso', 'Bielan: passou a vez'];
+    for (const [i, fala] of falas.entries()) {
+      estado = structuredClone(estado);
+      estado.jogadores[0].vida -= 1;
+      estado.log.unshift(`10:0${i} · T1 · ${fala}`); estado.seq = (estado.seq ?? 0) + 1;
+      await gravarEstado(segredo, rev, estado);
+      rev = (await estadoAtual(segredo)).revisao;
+    }
+    const r = await chamar(cliente, 'desfazer', { ate: 'ataca com Urso' });
+    expect(r.erro, r.texto).toBe(false);
+    expect(r.texto).toContain('ataca com Urso');
+    expect(r.texto).toContain('passou a vez');
+    expect(r.texto).not.toContain('lanca Raio');
+    const e = (await estadoAtual(segredo)).estado;
+    expect(e.jogadores[0].vida).toBe(vida0 - 1); // ficou só a primeira jogada
+    expect(e.log[0]).toContain('desfez 2 passo(s)');
+    expect((await chamar(cliente, 'desfazer', { ate: 'texto que nao existe' })).erro).toBe(true);
   });
 });
 

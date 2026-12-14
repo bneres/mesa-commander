@@ -116,6 +116,7 @@ export function registrar(estado: Estado, autor: string, texto: string) {
   const hora = horaNoFuso(relogio.agora(), relogio.fuso);
   estado.log.unshift(`${hora} · T${estado.turno} · ${autor}: ${texto}`);
   estado.log.length = Math.min(estado.log.length, MAX_LOG);
+  estado.seq = (estado.seq ?? 0) + 1;
 }
 
 /* ---------- Achar e mover cartas ---------- */
