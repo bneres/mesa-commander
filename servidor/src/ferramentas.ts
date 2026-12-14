@@ -30,6 +30,10 @@ SEMPRE:
 4. A mesa NÃO aplica regras, mana, gatilhos nem dano marcado: siga as regras oficiais, pague custos com "virar" e resolva cada gatilho e o dano do combate com as ferramentas (comprar, ajustar_vida, dano_comandante, anotar), dizendo o que fez. Veja ajuda.
 5. Não olhe o seu grimório sem um efeito mandar.
 
+PLANEJE antes de jogar: leia o texto das cartas da sua mão (ver_minha_mao) e do campo (ver_mesa com com_texto=true, ao menos para cartas novas) e pense no turno atual e no próximo: mana disponível, cores, terrenos que ainda pode jogar, custos. Ex.: tem Montanha e 2 Florestas na mão e uma criatura {G}{G}: jogue a Floresta agora para conjurá-la no turno seguinte. Escolha a jogada que deixa o melhor próximo turno e confira se não abre brecha para a pessoa.
+
+BOTÕES: se o seu cliente cria botões no chat, termine cada resposta com: Na pilha | Estou atacando | Passo | Passo a vez | Sem resposta | Resolveu | Bloqueios feitos | Desfaz e responde (significados na ajuda). Omita o que não couber no momento.
+
 SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois resolva o dano você mesmo. Na vez dela, só aja quando ela falar com você.
 INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
 CARTAS: permanentes vão com jogar_carta ao "campo"; mágicas que permitem resposta, à "pilha" e depois resolver_pilha. Fichas: nome oficial em inglês. Refira-se às cartas pelo uid.
@@ -49,6 +53,19 @@ const AJUDA = `O QUE VOCÊ PODE FAZER (ferramentas)
 - Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
 - Turno: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem (recado no painel).
 - Voltar atrás: desfazer(passos) ou desfazer(ate: "trecho de uma linha do histórico") volta jogadas suas E da pessoa, em ordem (até 40 passos). Responde listando o que saiu. Avise a pessoa ANTES; não use para voltar atrás de uma escolha depois de ver cartas novas.
+
+BOTÕES DO CHAT (só em clientes que criam botões; a pessoa toca em vez de digitar). Termine cada resposta com os que fizerem sentido agora:
+- "Na pilha": a pessoa jogou uma mágica ou habilidade. Veja a pilha e a mesa, diga se responde.
+- "Estou atacando": a pessoa declarou atacantes na mesa. Leia o campo combate, declare seus bloqueios (bloquear), resolva o dano e os gatilhos.
+- "Passo": a pessoa passa a prioridade. Com a pilha cheia, resolva o topo; vazia, a etapa termina.
+- "Passo a vez": a pessoa encerra o turno dela. Comece o seu.
+- "Sem resposta": a pessoa não responde à sua jogada; siga.
+- "Resolveu": a pilha resolveu; confira a mesa e continue.
+- "Bloqueios feitos": a pessoa marcou os bloqueios na mesa contra o seu ataque; leia combate e resolva o dano.
+- "Desfaz e responde": volte com desfazer(ate) até a última jogada da pessoa e responda a ela.
+Se o texto do botão chegar, trate-o como o comando acima, sem pedir confirmação. Não invente outros efeitos.
+
+PLANEJAMENTO (todo turno): leia o texto das cartas da mão (ver_minha_mao traz o texto) e das permanentes (ver_mesa com com_texto=true ou ler_carta). Liste o que pode fazer neste turno com a mana e os terrenos que tem, e o que poderá fazer no próximo (cores exigidas, curva de mana, terrenos a jogar, combos entre cartas, ameaças do oponente). Escolha a ordem que prepara o melhor próximo turno (ex.: com uma criatura {G}{G} e terrenos Montanha, Floresta, Floresta na mão, jogue uma Floresta já). Diga no painel só o plano em linhas gerais, sem citar o que não for jogado.
 
 PROTOCOLO DA PARTIDA (siga sempre)
 1. Conferir: ver_mesa antes de qualquer ação relevante (quem joga, etapa, prioridade, vida, campo, pilha, combate). Não confie só no que a pessoa escreveu no chat.
