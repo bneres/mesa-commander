@@ -23,6 +23,8 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Revelar até…** O botão "Revelar até…" de cada jogador revela o grimório até achar um tipo (criatura, terreno, não terreno, artefato…), mostra as cartas e já leva a achada e as outras aonde você escolher.
 
+**Arrastar e soltar.** Segure uma carta (no toque, segure meio segundo) e arraste: solte no campo, nos terrenos, na mão, na zona de comando (só o comandante), no cemitério, no exílio ou no grimório (a mesa pergunta se vai para o topo ou o fundo). Soltar sobre outra carta do campo ou da mão reordena, colocando a carta antes dela. Perto da borda da tela a página rola sozinha, e Esc cancela. Só vale para as zonas do mesmo jogador, e tudo passa pelo Desfazer.
+
 **Atacar e bloquear.** No detalhe de uma permanente, na sua vez, "Virar atacando" (ou "Atacar sem virar", para vigilância) marca a carta como atacando, e a etapa vai para combate. Na vez do outro, as suas permanentes ganham "Bloquear": você escolhe qual atacante cada uma bloqueia. As cartas mostram "atacando" e "bloqueia X", e uma faixa resume o combate. As marcas saem ao mudar de etapa, ao passar a vez ou quando a carta deixa o campo. O Claude usa `atacar` e `bloquear` e lê o campo `combate` de `ver_mesa`, então não precisa perguntar no chat quem bloqueia quem. Isso vale nos dois modos: pelo conector (claude.ai ou ChatGPT) e pela chave da API.
 
 **Vidência (scry).** O botão "Vidência (scry)" de cada jogador mostra, só na sua tela, as N cartas do topo do grimório e deixa escolher, carta a carta, se ficam no topo ou vão ao fundo. O histórico registra só quantas ficaram em cada lugar, sem os nomes. "Cancelar" não muda nada. O Claude faz o mesmo com `olhar_topo` e `mover_carta` (destino `fundo`).

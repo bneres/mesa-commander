@@ -82,6 +82,14 @@ header .turno b{color:var(--ouro);font-weight:600}
 .carta{position:relative;width:var(--cw);height:var(--ch);border-radius:var(--raio);background:#20302b;box-shadow:0 2px 6px #0008;cursor:pointer;flex:none;transition:transform .18s ease,margin .18s ease}
 .carta img{width:100%;height:100%;border-radius:var(--raio);display:block;object-fit:cover}
 .carta.virada{transform:rotate(90deg);margin:0 calc((var(--ch) - var(--cw))/2)}
+.carta{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* Arrastar e soltar */
+.carta.arrastada{opacity:.3}
+.fantasma{position:fixed;z-index:1000;pointer-events:none;opacity:.92;transition:none!important;margin:0!important;transform:rotate(4deg)!important;box-shadow:0 10px 24px #000b}
+body.arrastando,body.arrastando *{cursor:grabbing!important}
+.alvo-livre{outline:1px dashed var(--ouro);outline-offset:-2px}
+.alvo-livre.solta{outline:2px solid var(--ouro);background:#c9a34a26}
+.carta.solta-antes{box-shadow:-7px 0 0 0 var(--ouro),0 2px 6px #0008}
 .ct{position:absolute;inset:0;border-radius:var(--raio);padding:6px;display:flex;flex-direction:column;gap:3px;border:2px solid #5d7a71;background:linear-gradient(160deg,#2a3f39,#18241f);font-size:11px;line-height:1.2;overflow:hidden}
 .ct b{font-size:12px}
 .ct .pt{margin-top:auto;align-self:flex-end;font:700 15px "Barlow Condensed";background:#0008;border-radius:5px;padding:0 5px}
@@ -871,16 +879,16 @@ function htmlJogador(ji) {
     </div>
     <div class="campo">
       <div class="topo">
-        <div class="zona"><span class="rot">Comando</span><div class="cartas">${jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join('') || '<span class="vazio">Vazia</span>'}</div></div>
-        <div class="zona"><span class="rot">Campo de batalha</span><div class="cartas">${lista(naoTerrenos, 'Nenhuma permanente')}</div></div>
+        <div class="zona" data-dz="comando" data-dj="${ji}"><span class="rot">Comando</span><div class="cartas">${jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join('') || '<span class="vazio">Vazia</span>'}</div></div>
+        <div class="zona" data-dz="campo" data-dj="${ji}"><span class="rot">Campo de batalha</span><div class="cartas">${lista(naoTerrenos, 'Nenhuma permanente')}</div></div>
       </div>
-      <div class="zona"><span class="rot">Terrenos (${terrenos.length})</span><div class="cartas">${lista(terrenos, 'Nenhum terreno')}</div></div>
+      <div class="zona" data-dz="campo" data-dj="${ji}"><span class="rot">Terrenos (${terrenos.length})</span><div class="cartas">${lista(terrenos, 'Nenhum terreno')}</div></div>
     </div>
     <div class="pilhas">${htmlPilha(ji, 'grimorio', 'Grimório')}${htmlPilha(ji, 'cemiterio', 'Cemitério')}${htmlPilha(ji, 'exilio', 'Exílio')}</div>
   </section>
   ${jog.controle === 'ia'
     ? `<div class="mao mao-ia"><span class="sutil">Mão de ${esc(jog.nome)} (oculta)</span>${jog.zonas.mao.map(x => x.revelada ? htmlCarta(ji, x) : '<div class="carta"><div class="verso"></div></div>').join('') || '<span class="vazio">vazia</span>'}</div>`
-    : !jog.maoOculta ? `<div class="mao"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
+    : !jog.maoOculta ? `<div class="mao" data-dz="mao" data-dj="${ji}"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}`;
 }
 
 // Visão grande de uma carta (imagem e texto) aberta de dentro de outra janela; "Voltar" reabre a janela de origem
@@ -2320,6 +2328,116 @@ document.addEventListener('keydown', ev => {
     ev.preventDefault(); acoes[ev.target.id === 'msgIA' ? 'enviarIA' : 'responderIA']();
   }
 });
+
+// Arrastar e soltar: segure uma carta e solte numa zona (campo, terrenos, comando, mão, cemitério, exílio, grimório).
+// Soltar sobre outra carta da mesma zona (campo ou mão) reordena. Mouse: arrasta ao mover; toque: segure ~0,25 s.
+let arr = null; // { ji, uid, el, x0, y0, toque, timer, ativo, fantasma, alvo, x, y, raf }
+let suprimirClique = false;
+function alvoDoArrasto(x, y) {
+  const e = document.elementFromPoint(x, y); if (!e) return null;
+  const z = e.closest('[data-dz], .pilha[data-z]'); if (!z) return null;
+  const dj = +(z.dataset.dj ?? z.dataset.j), zona = z.dataset.dz || z.dataset.z;
+  if (dj !== arr.ji) return null;
+  const a = acharInst(J(arr.ji), arr.uid); if (!a) return null;
+  if (zona === 'comando' && a.zona !== 'comando' && (a.inst.ficha || !J(donoIdx(arr.ji, a.inst)).comandantes.includes(a.inst.carta))) return null;
+  const sobre = e.closest('.carta[data-u]');
+  return { z, zona, origem: a.zona, sobre: sobre && z.contains(sobre) && sobre.dataset.u !== arr.uid ? sobre : null };
+}
+function marcarAlvo() {
+  document.querySelectorAll('.solta').forEach(x => x.classList.remove('solta'));
+  document.querySelectorAll('.solta-antes').forEach(x => x.classList.remove('solta-antes'));
+  arr.alvo = alvoDoArrasto(arr.x, arr.y);
+  if (!arr.alvo) return;
+  arr.alvo.z.classList.add('solta');
+  if (arr.alvo.sobre && arr.alvo.zona === arr.alvo.origem && ['campo', 'mao'].includes(arr.alvo.zona)) arr.alvo.sobre.classList.add('solta-antes');
+}
+function moverFantasma() {
+  const g = arr.fantasma; if (!g) return;
+  g.style.left = (arr.x - g.offsetWidth / 2) + 'px'; g.style.top = (arr.y - g.offsetHeight / 2) + 'px';
+}
+function rolarAoArrastar() {
+  if (!arr?.ativo) return;
+  const h = window.innerHeight, borda = 70;
+  const v = arr.y < borda ? -Math.ceil((borda - arr.y) / 5) : arr.y > h - borda ? Math.ceil((arr.y - (h - borda)) / 5) : 0;
+  if (v) { window.scrollBy(0, v); marcarAlvo(); }
+  arr.raf = requestAnimationFrame(rolarAoArrastar);
+}
+function iniciarArrasto() {
+  if (!arr || arr.ativo) return;
+  clearTimeout(arr.timer);
+  const el = arr.el; if (!el.isConnected) return encerrarArrasto();
+  arr.ativo = true;
+  const g = el.cloneNode(true);
+  g.classList.remove('virada', 'arrastada'); g.classList.add('fantasma');
+  g.removeAttribute('data-a'); g.removeAttribute('title');
+  g.querySelectorAll('button').forEach(b => b.remove());
+  g.style.width = el.offsetWidth + 'px'; g.style.height = el.offsetHeight + 'px';
+  document.body.appendChild(g); arr.fantasma = g;
+  el.classList.add('arrastada');
+  document.body.classList.add('arrastando');
+  document.querySelectorAll(`[data-dz][data-dj="${arr.ji}"], .pilha[data-j="${arr.ji}"]`).forEach(z => z.classList.add('alvo-livre'));
+  moverFantasma(); marcarAlvo();
+  arr.raf = requestAnimationFrame(rolarAoArrastar);
+}
+function encerrarArrasto() {
+  if (!arr) return;
+  clearTimeout(arr.timer); cancelAnimationFrame(arr.raf);
+  arr.fantasma?.remove(); arr.el?.classList.remove('arrastada');
+  document.body.classList.remove('arrastando');
+  document.querySelectorAll('.alvo-livre,.solta,.solta-antes').forEach(x => x.classList.remove('alvo-livre', 'solta', 'solta-antes'));
+  arr = null;
+}
+function soltarCarta(ji, uid, alvo) {
+  const a = acharInst(J(ji), uid); if (!a || !alvo) return;
+  if (alvo.zona === a.zona) {
+    if (!['campo', 'mao'].includes(alvo.zona)) return;
+    const lista = J(ji).zonas[alvo.zona], antes = alvo.sobre?.dataset.u;
+    agir(() => {
+      const [x] = lista.splice(lista.findIndex(y => y.uid === uid), 1);
+      const k = antes ? lista.findIndex(y => y.uid === antes) : -1;
+      lista.splice(k < 0 ? lista.length : k, 0, x);
+    });
+    return;
+  }
+  if (alvo.zona === 'grimorio') {
+    return abrirModal(`<h3><span>${esc(nomeDe(a.inst))} → grimório</span>${btFechar}</h3>
+      <p class="sutil">Onde colocar a carta?</p>
+      <div class="acoes"><button class="pri" data-a="mover" data-j="${ji}" data-u="${esc(uid)}" data-d="topo">Topo</button><button data-a="mover" data-j="${ji}" data-u="${esc(uid)}" data-d="fundo">Fundo</button></div>`);
+  }
+  acoes.mover({ j: String(ji), u: uid, d: alvo.zona });
+}
+document.addEventListener('pointerdown', ev => {
+  if (arr || ev.button > 0 || $('#modal .modal')) return;
+  const el = ev.target.closest('.carta[data-a="ver"][data-u]');
+  if (!el || ev.target.closest('.girar')) return;
+  arr = { ji: +el.dataset.j, uid: el.dataset.u, el, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, toque: ev.pointerType !== 'mouse', ativo: false, id: ev.pointerId };
+  if (arr.toque) arr.timer = setTimeout(iniciarArrasto, 250);
+});
+document.addEventListener('pointermove', ev => {
+  if (!arr || ev.pointerId !== arr.id) return;
+  arr.x = ev.clientX; arr.y = ev.clientY;
+  if (!arr.ativo) {
+    const d = Math.hypot(arr.x - arr.x0, arr.y - arr.y0);
+    if (arr.toque) { if (d > 10) encerrarArrasto(); } // o dedo andou antes do tempo: é rolagem
+    else if (d > 6) iniciarArrasto();
+    return;
+  }
+  moverFantasma(); marcarAlvo();
+});
+document.addEventListener('pointerup', ev => {
+  if (!arr || ev.pointerId !== arr.id) return;
+  if (!arr.ativo) return encerrarArrasto();
+  const { ji, uid } = arr; arr.x = ev.clientX; arr.y = ev.clientY;
+  const alvo = alvoDoArrasto(arr.x, arr.y);
+  suprimirClique = true; setTimeout(() => { suprimirClique = false; }, 80);
+  encerrarArrasto();
+  soltarCarta(ji, uid, alvo);
+});
+document.addEventListener('pointercancel', ev => { if (arr && ev.pointerId === arr.id) encerrarArrasto(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && arr?.ativo) { suprimirClique = true; setTimeout(() => { suprimirClique = false; }, 80); encerrarArrasto(); } });
+document.addEventListener('touchmove', ev => { if (arr?.ativo) ev.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', ev => { if (arr?.ativo || (arr?.toque && ev.target.closest('.carta'))) ev.preventDefault(); });
+document.addEventListener('click', ev => { if (suprimirClique) { ev.stopPropagation(); ev.preventDefault(); suprimirClique = false; } }, true);
 
 lerArmazenado();
 lerCfgIA();
