@@ -104,7 +104,7 @@ export function resumoMesa(m: Mesa, ji: number, revisao: number): string {
 }
 
 // Botões de chat que a IA deve pôr no fim de cada resposta (em clientes que criam botões).
-export const BOTOES = 'ponha ao fim da sua resposta: Na pilha | Estou atacando | Passo | Passo a vez | Sem resposta | Resolveu | Bloqueios feitos | Desfaz e responde';
+export const BOTOES = 'ponha ao fim da sua resposta: Na pilha | Eu ataquei | Passo | Passo a vez | Sem resposta | Resolveu | Bloqueios feitos | Desfaz e responde';
 
 // O que ainda falta fazer agora: acompanha todo resultado, para a IA não parar no meio da jogada.
 export function pendencias(m: Mesa, ji: number): string {
