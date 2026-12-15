@@ -85,6 +85,7 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `ver_minha_mao` | A mão dele, com o texto completo das cartas. |
 | `ver_historico` | O histórico da partida em ordem cronológica (até 200 eventos). `ver_mesa` já traz em `desdeSuaUltimaJogada` o que a pessoa fez desde a última jogada da IA. |
 | `ajuda` | O que a IA pode fazer e o que só a pessoa faz na mesa (como o botão Desfazer). |
+| `resolver_combate` | Resolve o combate declarado: dano simultâneo em dois passos (primeiro golpe/golpe duplo), atropelar, toque mortífero, vínculo com a vida, indestrutível, dano de comandante e mortes. Lê as palavras-chave do texto das cartas; `habilidades` ajusta por criatura. Usa o P/R mostrado (`definir_pt`). Devolve também os `gatilhos` de dano e morte. |
 | `desfazer` | Volta jogadas da IA **e da pessoa**, em ordem (guarda os últimos 40 passos). Sem parâmetros volta 1; `passos` volta N; `ate` volta até antes da linha mais recente do histórico que contém o texto. Responde listando as linhas desfeitas. É assim que a IA responde a um lance que a pessoa já fez (avisando antes no chat). |
 | `ler_carta`, `buscar_no_grimorio`, `olhar_topo` | Ler uma carta pública, procurar e olhar o topo do próprio grimório (só quando um efeito mandar). |
 | `comprar` | Compra do topo do grimório. |
