@@ -8,6 +8,8 @@ import { z } from 'zod';
 import * as L from './logica';
 import { ErroJogo } from './logica';
 import { buscarFicha } from './scryfall';
+import { HABILIDADES, resolverCombate } from './combate';
+import { gatilhosDesde, listarGatilhos, observar } from './gatilhos';
 import type { Cartas, Estado, Ficha, Mesa, Ator } from './tipos';
 
 // O que as ferramentas precisam do Durable Object.
@@ -27,26 +29,26 @@ SEMPRE:
 1. SEGREDO: nunca escreva no chat nem em "mensagem" os nomes das cartas da sua mão ou do seu grimório, nem o que comprou ou pretende jogar. Diga só a quantidade ("comprei 1"). Cite uma carta apenas quando ela for jogada, descartada ou revelada.
 2. Antes de agir, chame ver_mesa e leia desdeSuaUltimaJogada (o que a pessoa fez). A mesa é a verdade: confira de novo depois de cada resolução e só diga que fez algo depois do retorno da ferramenta.
 3. RESPONDER: se a pessoa fez algo (mesmo se já passou a vez) a que você responderia, avise no chat, volte com desfazer (ate: trecho da linha em desdeSuaUltimaJogada) e responda. Serve também para erro seu.
-4. A mesa NÃO aplica regras, mana, gatilhos nem dano marcado: siga as regras oficiais, pague custos com "virar" e resolva cada gatilho e o dano do combate com as ferramentas (comprar, ajustar_vida, dano_comandante, anotar), dizendo o que fez. Veja ajuda.
-5. Não olhe o seu grimório sem um efeito mandar.
+4. A mesa NÃO aplica regras nem mana: pague custos com "virar". COMBATE: depois dos bloqueios chame resolver_combate (calcula dano, mortes, atropelar, toque mortífero, vínculo com a vida, comandante). GATILHOS: cada resultado traz "gatilhos" (habilidades das cartas que podem ter disparado) e ver_mesa traz gatilhosNaMesa; resolva cada um com as ferramentas, na ordem, antes de seguir. Veja ajuda.
+5. NÃO PARE NO MEIO: cada resultado traz [pendente]; enquanto houver pendência sua, continue chamando ferramentas na mesma resposta. Termine sempre com os [botões]. Não olhe o seu grimório sem um efeito mandar.
 
 PLANEJE antes de jogar: leia o texto das cartas da sua mão (ver_minha_mao) e do campo (ver_mesa com com_texto=true, ao menos para cartas novas) e pense no turno atual e no próximo: mana disponível, cores, terrenos que ainda pode jogar, custos. Ex.: tem Montanha e 2 Florestas na mão e uma criatura {G}{G}: jogue a Floresta agora para conjurá-la no turno seguinte. Escolha a jogada que deixa o melhor próximo turno e confira se não abre brecha para a pessoa.
 
-BOTÕES: se o seu cliente cria botões no chat, termine cada resposta com: Na pilha | Estou atacando | Passo | Passo a vez | Sem resposta | Resolveu | Bloqueios feitos | Desfaz e responde (significados na ajuda). Omita o que não couber no momento.
+BOTÕES: se o seu cliente cria botões no chat, TODA resposta termina com: Na pilha | Estou atacando | Passo | Passo a vez | Sem resposta | Resolveu | Bloqueios feitos | Desfaz e responde (cada resultado repete esta linha em [botões]; significados na ajuda).
 
-SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois resolva o dano você mesmo. Na vez dela, só aja quando ela falar com você.
+SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois chame resolver_combate. Na vez dela, só aja quando ela falar com você.
 INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
 CARTAS: permanentes vão com jogar_carta ao "campo"; mágicas que permitem resposta, à "pilha" e depois resolver_pilha. Fichas: nome oficial em inglês. Refira-se às cartas pelo uid.
 Economize: junte jogadas em executar_acoes e use ver_mesa com desde. Fale em português do Brasil, jogue para ganhar e sem trapacear.
 
-FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, atacar, bloquear, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem, desfazer, executar_acoes.`;
+FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, atacar, bloquear, resolver_combate, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem, desfazer, executar_acoes.`;
 
 // Acompanha toda resposta com cartas ocultas: o lembrete chega junto com os nomes.
 const SEGREDO = 'Informação oculta: não diga no chat nem no painel os nomes destas cartas; só a quantidade.';
 
 const AJUDA = `O QUE VOCÊ PODE FAZER (ferramentas)
 - Ler: ver_mesa, ver_minha_mao, ver_historico, ler_carta; buscar_no_grimorio e olhar_topo só quando um efeito mandar.
-- Combate: atacar (declara atacantes e vira) e bloquear (diz qual atacante uma permanente sua bloqueia). A pessoa faz o mesmo com os botões "Virar atacando" e "Bloquear" na carta; o resultado aparece em ver_mesa, no campo combate.
+- Combate: atacar (declara atacantes e vira), bloquear (diz qual atacante uma permanente sua bloqueia) e resolver_combate (resolve TUDO: dano simultâneo com primeiro golpe/golpe duplo, atropelar, toque mortífero, vínculo com a vida, indestrutível, dano de comandante, mortes; vale para o seu ataque e para o da pessoa). Antes, ponha em definir_pt os efeitos de P/R que a mesa não conhece (anthem, Bello) e, para habilidades dadas por equipamento/efeito, passe habilidades=[{uid, tem:[...]}]. A pessoa faz o mesmo com os botões "Virar atacando" e "Bloquear" na carta; o resultado aparece em ver_mesa, no campo combate.
 - Vidência (scry): olhar_topo para ver, e mover_carta com destino "fundo" para as cartas que vão ao fundo (as outras ficam no topo).
 - Cartas: comprar, jogar_carta, mover_carta (entre as suas zonas), resolver_pilha, virar, desvirar, revelar_carta, enviar_para_mesa, anexar (equipamentos e auras), transformar, embaralhar, triturar, revelar_topo, revelar_ate.
 - Na carta: marcadores, definir_pt (força/resistência), anotar (nota visível), criar_ficha.
@@ -71,11 +73,13 @@ PROTOCOLO DA PARTIDA (siga sempre)
 1. Conferir: ver_mesa antes de qualquer ação relevante (quem joga, etapa, prioridade, vida, campo, pilha, combate). Não confie só no que a pessoa escreveu no chat.
 2. Entender o comando pela etapa: "passo" pode ser passar prioridade, etapa ou vez. Se a dúvida mudar a jogada, pergunte. Não avance etapa sem ver se há mágica ou habilidade pendente.
 3. Mágicas e habilidades: confira custo, mana, alvos e restrições. Pense nos gatilhos (entrar, atacar, bloquear, dano, morrer) e resolva cada um com as ferramentas, na ordem. Mágica que admite resposta vai à "pilha" e só depois resolver_pilha.
-4. Combate, nesta ordem: quem ataca e quem defende; cada atacante e bloqueador (campo combate); força/resistência com marcadores e efeitos; respostas antes do dano; dano em jogadores (ajustar_vida; dano_comandante separado) e nas criaturas (anotar "dano N"); letal, indestrutível, atropelar, toque mortífero, vínculo com a vida; gatilhos do dano (comprar etc.); mortes (mover_carta ao cemitério); ver_mesa de novo antes de passar de etapa.
+4. Combate, nesta ordem: quem ataca e quem defende; cada atacante e bloqueador (campo combate); força/resistência com marcadores e efeitos (definir_pt); respostas antes do dano; resolver_combate (dano, mortes e vida; NÃO use ajustar_vida nem dano_comandante para o mesmo dano); gatilhos que ele listar (comprar etc.); ver_mesa de novo antes de passar de etapa.
 5. Confirmar: só diga que algo foi feito depois do retorno da ferramenta, e confira todas as consequências.
 6. Fim do turno: efeitos até o fim do turno, gatilhos pendentes, limite de mão (descarte) e só então passar_vez.
 7. Responder a um lance da pessoa: diga o que vai fazer ("vou desfazer até X para responder com Y"), use desfazer(ate: ...), jogue a resposta e deixe a pessoa refazer a jogada dela. Só quando a resposta for legítima pelas regras.
-O que a mesa NÃO faz (você faz à mão e conta ao jogador, sem fingir que foi automático): resolver combate, aplicar dano nas criaturas, disparar gatilhos, validar mana e regras.
+GATILHOS: a mesa lê o texto das cartas em campo e LEMBRA o que pode ter disparado (campo "gatilhos" de cada resultado; gatilhosNaMesa em ver_mesa tem todos). Ela não resolve nem decide se se aplica: leia a linha, confira condição e alvo, e resolva (criar_ficha, comprar, marcadores, ajustar_vida...). Ao ler desdeSuaUltimaJogada, cruze com gatilhosNaMesa para os gatilhos de jogadas da pessoa.
+NÃO PARAR: [pendente] em cada resultado diz o que falta (pilha, combate, passar_vez). Continue até não haver pendência sua; só pare para esperar a pessoa. Termine com os [botões].
+O que a mesa NÃO faz (você faz à mão e conta à pessoa): aplicar efeitos dos gatilhos, efeitos contínuos de P/R (use definir_pt), validar mana e regras.
 
 O QUE SÓ A PESSOA FAZ NA MESA (peça quando precisar)
 - "Desfazer" (topo da tela): volta passos, inclusive jogadas suas.
@@ -118,14 +122,23 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
 
   // Jogada que muda a mesa: confere que a partida existe e começou, e usa o jogador da IA.
   // O resultado leva junto um resumo da mesa (vida, mãos, pilha, revisão) para evitar chamar ver_mesa a cada passo.
-  const comResumo = (r: unknown, resumo: string): unknown =>
-    typeof r === 'string' ? `${r}\n[mesa] ${resumo}`
-      : r && typeof r === 'object' && !Array.isArray(r) ? { ...r, mesa: resumo } : { resultado: r, mesa: resumo };
+  const AVISO_GATILHOS = 'Gatilhos que podem ter disparado (a mesa não resolve: leia, confira se se aplicam e resolva com as ferramentas):';
+  const comResumo = (r: unknown, resumo: string, gatilhos: string[] = []): unknown => {
+    if (r && typeof r === 'object' && !Array.isArray(r)) {
+      const proprios = (r as { gatilhos?: string[] }).gatilhos ?? [];
+      const todos = [...new Set([...proprios, ...gatilhos])];
+      return { ...r, ...(todos.length ? { gatilhos: todos } : {}), mesa: resumo };
+    }
+    const g = gatilhos.length ? `\n[gatilhos] ${AVISO_GATILHOS}\n- ${gatilhos.join('\n- ')}` : '';
+    return typeof r === 'string' ? `${r}${g}\n[mesa] ${resumo}` : { resultado: r, ...(gatilhos.length ? { gatilhos } : {}), mesa: resumo };
+  };
   const jogada = <T>(fn: (m: Mesa, ator: Ator) => T, opc: { exigeJogo?: boolean } = {}) =>
     api.mutar((m, revisao) => {
       if (opc.exigeJogo !== false) L.exigirPartidaEmJogo(m.estado);
       const ator = L.criarAtor(m.estado);
-      return comResumo(fn(m, ator), L.resumoMesa(m, ator.ji, revisao));
+      const antes = observar(m);
+      const r = fn(m, ator);
+      return comResumo(r, L.resumoMesa(m, ator.ji, revisao), gatilhosDesde(m, antes, ator.ji));
     });
 
   // Leitura: mesma checagem, sem gravar nada.
@@ -140,14 +153,14 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
 
   /* ----- Leitura ----- */
   ferramenta('ver_mesa', 'Ver a mesa',
-    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez e a etapa do turno. LEIA desdeSuaUltimaJogada antes de agir: é o histórico, em ordem, de tudo o que a pessoa fez desde a sua última jogada. Em combate, o campo combate mostra os atacantes e quem bloqueia cada um. Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
+    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez e a etapa do turno. LEIA desdeSuaUltimaJogada antes de agir: é o histórico, em ordem, de tudo o que a pessoa fez desde a sua última jogada. Em combate, o campo combate mostra os atacantes e quem bloqueia cada um. O campo pendente diz o que falta fazer e gatilhosNaMesa lista as habilidades desencadeadas das cartas em campo (dos dois lados). Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
     {
       com_texto: z.boolean().optional().describe('true para incluir o texto das cartas (gasta mais). Por padrão vem só nome, custo, tipo e força/resistência.'),
       desde: z.number().int().optional().describe('Número da última revisão que você viu (vem em "revisão" no [mesa] de cada jogada e em ver_mesa). Se nada mudou desde então, a resposta é curtíssima.')
     },
     { leitura: true },
     ({ com_texto, desde }) => leitura((m, ji, revisao) =>
-      desde === revisao ? { igual: true, revisao, aviso: 'Nada mudou na mesa desde essa revisão.' } : { segredo: SEGREDO, revisao, ...L.visaoParaIA(m, ji, !!com_texto) }));
+      desde === revisao ? { igual: true, revisao, aviso: 'Nada mudou na mesa desde essa revisão.' } : { segredo: SEGREDO, revisao, ...L.visaoParaIA(m, ji, !!com_texto), gatilhosNaMesa: listarGatilhos(m) }));
 
   ferramenta('ver_historico', 'Ver o histórico da partida',
     'Lê o histórico (log) da mesa em ordem cronológica: jogadas dos dois, vida, compras, turnos e recados. Use quando tiver dúvida sobre o que já aconteceu.',
@@ -247,6 +260,15 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     'Diz qual atacante da pessoa uma permanente sua bloqueia (aparece "bloqueia X" na carta). Vários bloqueadores podem bloquear o mesmo atacante. Sem atacante_uid, a permanente deixa de bloquear. Veja os atacantes em ver_mesa, campo combate.',
     { bloqueador_uid: uid.describe('Permanente sua que bloqueia.'), atacante_uid: z.string().min(1).optional().describe('uid do atacante bloqueado. Omita para não bloquear.') }, {},
     ({ bloqueador_uid, atacante_uid }) => jogada((m, a) => L.bloquear(m, a, bloqueador_uid, atacante_uid)));
+
+  ferramenta('resolver_combate', 'Resolver o combate (dano, mortes, vida)',
+    'Resolve de uma vez o combate declarado (atacantes e bloqueios do campo combate), do ataque seu ou da pessoa: dano simultâneo com primeiro golpe e golpe duplo (dois passos), atropelar, toque mortífero, vínculo com a vida, indestrutível, dano em jogador (e dano de comandante, que soma nos 21), mortes indo ao cemitério, e limpa o combate. Usa o P/R que a mesa mostra: ANTES ponha em definir_pt/marcadores os efeitos contínuos que a mesa não conhece (anthem, Bello...). As palavras-chave são lidas do texto das cartas; para as dadas por equipamento ou efeito use habilidades. Devolve o que aconteceu, as mortes e os gatilhos de dano/morte para você resolver. NÃO use ajustar_vida nem dano_comandante para o mesmo dano. Vários bloqueadores recebem o dano na ordem em que aparecem no combate.',
+    { habilidades: z.array(z.object({
+        uid,
+        tem: z.array(z.enum(HABILIDADES)).optional().describe('habilidades que a criatura tem agora e o texto não mostra'),
+        nao_tem: z.array(z.enum(HABILIDADES)).optional().describe('habilidades que o texto mostra mas ela perdeu')
+      })).max(30).optional().describe('Ajustes por criatura (equipamento, "ganha atropelar até o fim do turno", etc.).') }, {},
+    ({ habilidades }) => jogada((m, a) => resolverCombate(m, a, habilidades ?? [])));
 
   ferramenta('ajustar_vida', 'Ajustar vida',
     'Muda a vida de você ou do oponente. delta negativo tira, positivo soma. Para dano de combate causado pelo comandante, use dano_comandante.',
@@ -379,6 +401,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
     virar: { forma: z.object({ uids: z.array(uid).min(1).max(30) }), roda: (m, a, x) => L.virar(m, a, x.uids, true) },
     desvirar: { forma: z.object({ uids: z.array(uid).max(30).optional() }), roda: (m, a, x) => (x.uids?.length ? L.virar(m, a, x.uids, false) : L.desvirarTudo(m, a)) },
     atacar: { forma: z.object({ uids: z.array(uid).min(1).max(30), virar: z.boolean().optional() }), roda: (m, a, x) => L.atacar(m, a, x.uids, x.virar ?? true) },
+    resolver_combate: { forma: z.object({ habilidades: z.array(z.object({ uid, tem: z.array(z.enum(HABILIDADES)).optional(), nao_tem: z.array(z.enum(HABILIDADES)).optional() })).max(30).optional() }), roda: (m, a, x) => resolverCombate(m, a, x.habilidades ?? []) },
     bloquear: { forma: z.object({ bloqueador_uid: uid, atacante_uid: z.string().min(1).optional() }), roda: (m, a, x) => L.bloquear(m, a, x.bloqueador_uid, x.atacante_uid) },
     ajustar_vida: { forma: z.object({ jogador: quem, delta: z.number().int(), motivo: z.string().max(120).optional() }), roda: (m, a, x) => L.ajustarVida(m, a, x.jogador, x.delta, x.motivo) },
     ajustar_veneno: { forma: z.object({ jogador: quem, delta: z.number().int() }), roda: (m, a, x) => L.ajustarVeneno(m, a, x.jogador, x.delta) },
@@ -421,6 +444,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
       return api.mutar((m, revisao) => {
         if (prontas.some(p => p.nome !== 'mensagem')) L.exigirPartidaEmJogo(m.estado);
         const ator = L.criarAtor(m.estado);
+        const antes = observar(m);
         const resultados = prontas.map((p, i) => {
           try { return ACOES[p.nome].roda(m, ator, p.x, fichas[i]); }
           catch (e) {
@@ -429,7 +453,8 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
           }
         });
         const oculto = prontas.some(p => p.nome === 'comprar') ? { segredo: SEGREDO } : {};
-        return { ...oculto, resultados, mesa: L.resumoMesa(m, ator.ji, revisao) };
+        const gat = [...new Set([...resultados.flatMap(r => (r && typeof r === 'object' && Array.isArray((r as any).gatilhos) ? (r as any).gatilhos : [])), ...gatilhosDesde(m, antes, ator.ji)])];
+        return { ...oculto, resultados, ...(gat.length ? { gatilhos: gat, avisoGatilhos: AVISO_GATILHOS } : {}), mesa: L.resumoMesa(m, ator.ji, revisao) };
       });
     });
 

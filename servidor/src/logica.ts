@@ -69,7 +69,7 @@ const cartaDe = (m: Mesa, inst: Inst): CartaInfo | undefined => (inst.carta ? m.
 
 // P/R que vale agora: o base (informado à mão ou o impresso) + marcadores +1/+1 + modificador.
 // Se o base não é numérico (como "*/*"), devolve o base e mostra o bônus ao lado.
-const parPR = (t: string) => { const r = /^\s*([+-]?\d+)\s*\/\s*([+-]?\d+)\s*$/.exec(t); return r ? [+r[1], +r[2]] : null; };
+export const parPR = (t: string) => { const r = /^\s*([+-]?\d+)\s*\/\s*([+-]?\d+)\s*$/.exec(t); return r ? [+r[1], +r[2]] : null; };
 export function ptEfetivo(m: Mesa, inst: Inst): string {
   const c = cartaDe(m, inst);
   const base = inst.ptBase || (inst.ficha ? faceFicha(inst)!.pt : c?.pt) || '';
@@ -99,7 +99,25 @@ export function resumoMesa(m: Mesa, ji: number, revisao: number): string {
   const e = m.estado, eu = e.jogadores[ji], op = e.jogadores[oponenteDe(e, ji)];
   const pilha = (e.pilha ?? []).map(p => nomeDe(m, p));
   return `T${e.turno} · vez de ${e.jogadores[e.vez]?.nome}${e.etapa ? ' · ' + nomeEtapa(e.etapa) : ''} · vida ${eu.nome} ${eu.vida} / ${op.nome} ${op.vida}`
-    + ` · sua mão ${eu.zonas.mao.length} · mão do oponente ${op.maoOculta ? op.maoQtd : op.zonas.mao.length} · pilha ${pilha.length ? pilha.join(', ') : 'vazia'} · revisão ${revisao}`;
+    + ` · sua mão ${eu.zonas.mao.length} · mão do oponente ${op.maoOculta ? op.maoQtd : op.zonas.mao.length} · pilha ${pilha.length ? pilha.join(', ') : 'vazia'} · revisão ${revisao}`
+    + `\n[pendente] ${pendencias(m, ji)}\n[botões] ${BOTOES}`;
+}
+
+// Botões de chat que a IA deve pôr no fim de cada resposta (em clientes que criam botões).
+export const BOTOES = 'ponha ao fim da sua resposta: Na pilha | Estou atacando | Passo | Passo a vez | Sem resposta | Resolveu | Bloqueios feitos | Desfaz e responde';
+
+// O que ainda falta fazer agora: acompanha todo resultado, para a IA não parar no meio da jogada.
+export function pendencias(m: Mesa, ji: number): string {
+  const e = m.estado;
+  if (e.fase !== 'jogo') return 'a partida não está em jogo.';
+  const p: string[] = [];
+  if (e.prioridade?.para === ji) p.push('a pessoa passou a vez e espera você: responda se quiser e chame passar_prioridade');
+  const pilha = e.pilha ?? [];
+  if (pilha.length) p.push(`pilha com ${pilha.length} item(ns): responda ou resolva (resolver_pilha)`);
+  const atacando = combate(m).length > 0;
+  if (atacando) p.push(e.vez === ji ? 'atacantes declarados: leia os bloqueios (ver_mesa, combate) e chame resolver_combate' : 'a pessoa atacou: declare seus bloqueios (bloquear) e chame resolver_combate');
+  if (e.vez === ji && !e.prioridade) p.push(`é a sua vez (${nomeEtapa(e.etapa) ?? 'sem etapa'}): continue as jogadas e termine com passar_vez; gatilhos e dano são seus`);
+  return p.length ? p.join('; ') + '. Só pare de chamar ferramentas se estiver esperando a pessoa.' : 'nada. Aguarde a pessoa (é a vez dela).';
 }
 
 export function criarAtor(estado: Estado): Ator {
@@ -297,6 +315,7 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     etapa: estado.etapa ? { id: estado.etapa, nome: nomeEtapa(estado.etapa) } : null,
     primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0,
     desdeSuaUltimaJogada: desdeUltimaJogada(estado, ji),
+    pendente: pendencias(m, ji),
     ...(combate(m).length ? { combate: combate(m) } : {}),
     ...(estado.decisaoMao?.includes('pendente') ? { decisaoDaMao: { voce: estado.decisaoMao[ji], oponente: estado.decisaoMao[oi] } } : {}),
     ...(estado.prioridade ? { prioridade: estado.prioridade.para === ji
