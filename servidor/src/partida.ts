@@ -58,6 +58,8 @@ export class Partida extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     if (this.env.FUSO) relogio.fuso = this.env.FUSO;
     const { pathname, searchParams } = new URL(request.url);
+    const vagaMcp = pathname.match(/^\/mcp\/j([1-4])$/); // conector de uma vaga: /mcp/j1 … /mcp/j4
+    if (vagaMcp) return this.atenderMcp(request, Number(vagaMcp[1]) - 1);
     switch (pathname) {
       case '/mcp': return this.atenderMcp(request);
       case '/estado':
@@ -185,7 +187,7 @@ export class Partida extends DurableObject<Env> {
 
   /* ---------- MCP ---------- */
 
-  private api(): ApiPartida {
+  private api(vaga?: number): ApiPartida {
     return {
       ler: async () => ({ estado: this.estado, cartas: this.cartas, revisao: this.meta.revisao }),
       mutar: async <T>(fn: (m: Mesa, revisao: number) => T): Promise<T> => {
@@ -224,23 +226,23 @@ export class Partida extends DurableObject<Env> {
           ...alvo.e, seq: seqAtual, log: [...atual.log], mensagens: atual.mensagens,
           jogadores: alvo.e.jogadores.map((j, i) => ({ ...atual.jogadores[i], ...j }))
         };
-        registrar(this.estado, criarAtor(this.estado).autor, `desfez ${n} passo(s)`);
+        registrar(this.estado, criarAtor(this.estado, vaga).autor, `desfez ${n} passo(s)`);
         this.meta = { ...this.meta, revisao: this.meta.revisao + 1, atualizadoEm: Date.now() };
         await this.persistir();
         this.avisar('claude');
         const lista = saiu.length ? `Saíram do jogo (estas linhas do histórico foram desfeitas):\n${saiu.map(l => '- ' + l).join('\n')}` : 'Não consegui listar as linhas desfeitas: confira com ver_mesa.';
-        return `Desfeito: ${n} passo(s). Confira se voltou até onde queria.\n${lista}\n[mesa] ` + resumoMesa({ estado: this.estado, cartas: this.cartas }, indiceDaIA(this.estado), this.meta.revisao);
+        return `Desfeito: ${n} passo(s). Confira se voltou até onde queria.\n${lista}\n[mesa] ` + resumoMesa({ estado: this.estado, cartas: this.cartas }, indiceDaIA(this.estado, vaga), this.meta.revisao);
       }
     };
   }
 
   // Transporte "Streamable HTTP" sem sessão: cada POST é independente e responde em JSON.
-  private async atenderMcp(request: Request): Promise<Response> {
+  private async atenderMcp(request: Request, vaga?: number): Promise<Response> {
     if (request.method !== 'POST') {
       // sem sessões nem fluxo de servidor: o MCP permite responder 405 a GET e DELETE
       return json({ jsonrpc: '2.0', error: { code: -32000, message: 'Use POST neste endereço.' }, id: null }, 405, { allow: 'POST' });
     }
-    const servidor = criarServidorMcp(this.api());
+    const servidor = criarServidorMcp(this.api(vaga), vaga);
     const transporte = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await servidor.connect(transporte);
     try {

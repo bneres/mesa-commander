@@ -85,12 +85,28 @@ export function ptEfetivo(m: Mesa, inst: Inst): string {
 
 /* ---------- Quem é quem ---------- */
 
-// O jogador do Claude é o que a mesa marcou com controle "ia".
-export function indiceDaIA(estado: Estado): number {
-  const i = estado.jogadores.findIndex(j => j.controle === 'ia');
-  if (i < 0) throw new ErroJogo('Nenhum jogador está marcado como Claude (IA). Na preparação da mesa, escolha "Claude" em "Quem controla".');
+// O jogador do conector é a IA marcada "pelo conector". Partidas antigas não dizem por onde a IA joga:
+// aí vale a primeira IA. Uma IA marcada "pela chave da API" joga na página e nunca é a do conector.
+// Com `vaga` (o /jN do endereço do conector, 0 = vaga 1), o conector joga só com aquele jogador:
+// é assim que duas IAs (dois chats, ou claude.ai e ChatGPT) jogam pela mesma partida.
+export function indiceDaIA(estado: Estado, vaga?: number): number {
+  const js = estado.jogadores;
+  if (vaga !== undefined) {
+    const j = js[vaga];
+    if (!j) throw new ErroJogo(`Esta mesa não tem a vaga ${vaga + 1} (tem ${js.length} jogadores). Confira o endereço do conector na janela Online da mesa.`);
+    if (j.controle !== 'ia' || j.via === 'api') throw new ErroJogo(`A vaga ${vaga + 1} (${j.nome}) não está marcada como "IA pelo conector". Na preparação da mesa, escolha "IA pelo conector" em "Quem controla" para esse jogador.`);
+    return vaga;
+  }
+  let i = js.findIndex(j => j.controle === 'ia' && j.via === 'conector');
+  if (i < 0) i = js.findIndex(j => j.controle === 'ia' && j.via !== 'api');
+  if (i < 0) throw new ErroJogo(js.some(j => j.controle === 'ia')
+    ? 'Nenhum jogador está marcado para jogar pelo conector (as IAs desta mesa jogam pela chave da API). Na preparação, escolha "IA pelo conector" em "Quem controla".'
+    : 'Nenhum jogador está marcado como IA. Na preparação da mesa, escolha "IA pelo conector" em "Quem controla".');
   return i;
 }
+// Quem é o oponente, em palavras: "a pessoa" ou, se ele também é uma IA, "o oponente (outra IA)".
+export const quemEOponente = (estado: Estado, ji: number) =>
+  estado.jogadores[oponenteDe(estado, ji)]?.controle === 'ia' ? 'o oponente (outra IA; uma pessoa media a partida)' : 'a pessoa';
 export const oponenteDe = (estado: Estado, ji: number) => (ji + 1) % estado.jogadores.length;
 
 // Uma linha com o essencial da mesa, que acompanha o resultado de cada jogada
@@ -111,17 +127,18 @@ export function pendencias(m: Mesa, ji: number): string {
   const e = m.estado;
   if (e.fase !== 'jogo') return 'a partida não está em jogo.';
   const p: string[] = [];
-  if (e.prioridade?.para === ji) p.push('a pessoa passou a vez e espera você: responda se quiser e chame passar_prioridade');
+  const quem = quemEOponente(e, ji);
+  if (e.prioridade?.para === ji) p.push(`${quem} passou a vez e espera você: responda se quiser e chame passar_prioridade`);
   const pilha = e.pilha ?? [];
   if (pilha.length) p.push(`pilha com ${pilha.length} item(ns): responda ou resolva (resolver_pilha)`);
   const atacando = combate(m).length > 0;
-  if (atacando) p.push(e.vez === ji ? 'atacantes declarados: leia os bloqueios (ver_mesa, combate) e chame resolver_combate' : 'a pessoa atacou: declare seus bloqueios (bloquear) e chame resolver_combate');
+  if (atacando) p.push(e.vez === ji ? 'atacantes declarados: leia os bloqueios (ver_mesa, combate) e chame resolver_combate' : `${quem} atacou: declare seus bloqueios (bloquear) e chame resolver_combate`);
   if (e.vez === ji && !e.prioridade) p.push(`é a sua vez (${nomeEtapa(e.etapa) ?? 'sem etapa'}): continue as jogadas e termine com passar_vez; gatilhos e dano são seus`);
-  return p.length ? p.join('; ') + '. Só pare de chamar ferramentas se estiver esperando a pessoa.' : 'nada. Aguarde a pessoa (é a vez dela).';
+  return p.length ? p.join('; ') + `. Só pare de chamar ferramentas se estiver esperando ${quem}.` : `nada. Aguarde ${quem} (a vez é do oponente).`;
 }
 
-export function criarAtor(estado: Estado): Ator {
-  const ji = indiceDaIA(estado);
+export function criarAtor(estado: Estado, vaga?: number): Ator {
+  const ji = indiceDaIA(estado, vaga);
   return { ji, autor: `${estado.jogadores[ji].nome} (conector)` };
 }
 

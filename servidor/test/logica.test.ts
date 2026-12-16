@@ -25,7 +25,26 @@ describe('quem e o Claude', () => {
   });
   it('avisa quando ninguem e a IA', () => {
     m.estado.jogadores[1].controle = 'humano';
-    expect(() => L.criarAtor(m.estado)).toThrow(/Nenhum jogador está marcado como Claude/);
+    expect(() => L.criarAtor(m.estado)).toThrow(/Nenhum jogador está marcado como IA/);
+  });
+  it('IA x IA: o conector joga com a IA marcada "conector", mesmo que a outra venha antes', () => {
+    m.estado.jogadores[0].controle = 'ia'; m.estado.jogadores[0].via = 'api';
+    m.estado.jogadores[1].via = 'conector';
+    expect(L.indiceDaIA(m.estado)).toBe(1);
+    m.estado.jogadores[0].via = 'conector'; m.estado.jogadores[1].via = 'api';
+    expect(L.indiceDaIA(m.estado)).toBe(0);
+  });
+  it('IA x IA: as duas pela chave da API deixam o conector sem jogador', () => {
+    m.estado.jogadores[0].controle = 'ia'; m.estado.jogadores[0].via = 'api';
+    m.estado.jogadores[1].via = 'api';
+    expect(() => L.indiceDaIA(m.estado)).toThrow(/pelo conector/);
+  });
+  it('IA x IA: as pendencias falam do oponente, nao da pessoa', () => {
+    m.estado.jogadores[0].controle = 'ia'; m.estado.jogadores[0].via = 'api';
+    m.estado.vez = 0;
+    expect(L.pendencias(m, 1)).toMatch(/Aguarde o oponente \(outra IA/);
+    m.estado.jogadores[0].controle = 'humano';
+    expect(L.pendencias(m, 1)).toMatch(/Aguarde a pessoa/);
   });
   it('recusa jogadas antes de a partida comecar', () => {
     m.estado.fase = 'preparacao';
@@ -473,5 +492,20 @@ describe('validacao do estado vindo da mesa', () => {
   });
   it('filtra cartas malformadas', () => {
     expect(L.filtrarCartas({ a: { nome: 'A' }, b: { x: 1 }, c: 5, d: null })).toEqual({ a: { id: 'a', nome: 'A' } });
+  });
+});
+
+describe('IA x IA pelo conector (endereço por vaga)', () => {
+  it('com vaga, o conector joga com aquele jogador', () => {
+    m.estado.jogadores[0].controle = 'ia'; m.estado.jogadores[0].via = 'conector';
+    m.estado.jogadores[1].via = 'conector';
+    expect(L.criarAtor(m.estado, 0)).toEqual({ ji: 0, autor: `${m.estado.jogadores[0].nome} (conector)` });
+    expect(L.indiceDaIA(m.estado, 1)).toBe(1);
+  });
+  it('recusa vaga de pessoa, de IA da chave ou que nao existe', () => {
+    expect(() => L.indiceDaIA(m.estado, 0)).toThrow(/não está marcada/);
+    m.estado.jogadores[1].via = 'api';
+    expect(() => L.indiceDaIA(m.estado, 1)).toThrow(/não está marcada/);
+    expect(() => L.indiceDaIA(m.estado, 3)).toThrow(/não tem a vaga 4/);
   });
 });

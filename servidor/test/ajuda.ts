@@ -30,8 +30,8 @@ export async function criarPartida(segredo: string, estado: Estado = estadoEmJog
 }
 
 // Conecta um cliente MCP de verdade (o mesmo SDK que o claude.ai usa) ao Worker.
-export async function conectar(segredo: string) {
-  const transporte = new StreamableHTTPClientTransport(new URL(`${BASE}/mcp/${segredo}`), {
+export async function conectar(segredo: string, sufixo = '') {
+  const transporte = new StreamableHTTPClientTransport(new URL(`${BASE}/mcp/${segredo}${sufixo}`), {
     fetch: ((u: any, i: any) => SELF.fetch(u, i)) as typeof fetch
   });
   const cliente = new Client({ name: 'teste', version: '1.0.0' });

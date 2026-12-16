@@ -773,9 +773,12 @@ function renderPrep() {
       <label>Nome <input data-campo="nome" data-j="${ji}" value="${esc(jog.nome)}" style="flex:1"></label>
       <label>Quem controla <select data-campo="controle" data-j="${ji}" style="flex:1">
         <option value="humano" ${jog.controle !== 'ia' ? 'selected' : ''}>Uma pessoa</option>
-        <option value="ia" ${jog.controle === 'ia' ? 'selected' : ''}>Claude (IA: pela chave da API ou pelo conector online)</option></select></label>
+        <option value="api" ${viaDe(jog) === 'api' ? 'selected' : ''}>IA pela chave da API (joga nesta tela)</option>
+        <option value="conector" ${viaDe(jog) === 'conector' ? 'selected' : ''}>IA pelo conector (claude.ai ou ChatGPT)</option></select></label>
       ${jog.controle === 'ia'
-        ? `<span class="sutil">A IA joga sozinha com este deck e esconde a mão dela. ${cfgIA.chave ? 'Chave da API configurada.' : 'Para jogar sozinha, configure a chave no botão IA; para jogar pelo claude.ai, crie a partida online (abaixo).'}</span>`
+        ? `<span class="sutil">A IA joga com este deck e esconde a mão dela. ${viaDe(jog) === 'api'
+          ? (cfgIA.chave ? 'Chave da API configurada.' : 'Configure a chave da API no botão IA.')
+          : `Crie a partida online (abaixo) e ligue o conector no claude.ai ou no ChatGPT.${porVaga().length > 1 ? ` Use o endereço da vaga ${ji + 1} (termina em /j${ji + 1}).` : ''}`}${iasNaMesa().length > 1 ? ' IA x IA: você media a partida e repassa as falas entre as duas.' : ''}</span>`
         : `<label><input type="checkbox" data-campo="maoOculta" data-j="${ji}" ${jog.maoOculta ? 'checked' : ''}> Mão oculta (oponente que joga pela conversa)</label>`}
       <textarea data-campo="lista" data-j="${ji}" placeholder="Commander&#10;1 Dina, Soul Steeper&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;10 Swamp&#10;…">${esc(jog.lista)}</textarea>
       <div class="acoes"><button class="pri" data-a="carregar" data-j="${ji}">Carregar deck</button></div>
@@ -965,7 +968,7 @@ function renderMesa() {
   // Oponentes em cima, o jogador 1 (você) embaixo, como numa mesa real
   const ordem = estado.jogadores.map((_, i) => i).slice(1).concat(0);
   const blocos = ordem.map(htmlJogador);
-  blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaCombate(), htmlPainelIA(), htmlPilhaJogo());
+  blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaCombate(), htmlPaineisIA(), htmlPilhaJogo());
   $('#app').innerHTML = `<div class="mesa-jogo">${blocos.join('')}
     <div class="acoes" style="justify-content:center"><button data-a="fase" style="flex:0 1 200px">Próxima etapa</button><button class="pri" data-a="passar" style="flex:0 1 260px"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button></div></div>`;
 }
@@ -1219,9 +1222,17 @@ function lerCfgIA() {
 function salvarCfgIA() { try { localStorage.setItem(CHAVE_IA, JSON.stringify(cfgIA)); } catch (_) {} }
 
 // Estado de execução da IA (só na memória: não vai para a partida salva)
-const ia = { rodando: false, ji: null, controle: null, pergunta: null, feed: [], rascunho: '',
+const ia = { rodando: false, ji: null, controle: null, pergunta: null, feed: [], rascunho: '', alvo: null, // alvo: a IA do rascunho
+
   uso: { entrada: 0, saida: 0 } };
 const idxIA = () => estado.jogadores.findIndex(j => j.controle === 'ia');
+// Por onde cada IA joga: 'api' (chave da API, nesta tela) ou 'conector' (claude.ai, ChatGPT).
+// Partidas antigas não têm "via": aí vale o jeito de antes (com chave, joga pela chave).
+const viaDe = j => j?.controle !== 'ia' ? null : (j.via || (cfgIA.chave ? 'api' : 'conector'));
+const ehIAdaChave = ji => viaDe(J(ji)) === 'api';
+const iasNaMesa = () => estado.jogadores.map((_, i) => i).filter(i => J(i).controle === 'ia');
+// Quem fala com a IA da chave pelo painel: o oponente, ou quem media quando o oponente também é IA
+const oponenteEhIA = ji => J((ji + 1) % estado.jogadores.length)?.controle === 'ia';
 const iaAgindo = () => ia.rodando && !ia.pergunta;
 const nomeModelo = () => (MODELOS_IA.find(m => m[0] === cfgIA.modelo)?.[1] || cfgIA.modelo).replace(/ \(.*/, '');
 const limitar = (v, min, max) => Math.max(min, Math.min(max, Math.trunc(Number(v)) || min));
@@ -1237,7 +1248,7 @@ function limparSegredo(t) {
 function falaIA(texto, tipo = 'fala') {
   texto = limparSegredo(texto).trim();
   if (!texto) return;
-  ia.feed.push({ tipo, texto });
+  ia.feed.push({ tipo, texto, ji: ia.ji ?? idxIA() });
   if (ia.feed.length > 60) ia.feed.shift();
   if (tipo === 'fala' || tipo === 'pergunta') { registrar(`${J(ia.ji ?? idxIA())?.nome || 'IA'} (IA): ${texto.slice(0, 300)}`); salvar(); }
   render();
@@ -1554,11 +1565,12 @@ function textoInicial(ji, pedido) {
   let situacao;
   if (pedido?.tipo === 'inicio') situacao = 'A partida acabou de começar. Olhe a sua mão inicial e decida se mantém ou faz mulligan. ' +
     (minhaVez ? 'Depois jogue o seu primeiro turno (quem começa não compra no turno 1).' : 'O oponente começa: depois de decidir a mão, chame encerrar sem passar a vez.');
-  else if (pedido?.texto) situacao = `Mensagem do oponente: «${pedido.texto}»\nResponda com as suas ações (respostas, bloqueios, escolhas) e chame encerrar. ` +
+  else if (pedido?.texto) situacao = `Mensagem ${oponenteEhIA(ji) ? 'da pessoa que media a partida' : 'do oponente'}: «${pedido.texto}»\nResponda com as suas ações (respostas, bloqueios, escolhas) e chame encerrar. ` +
     (minhaVez ? 'É a sua vez: continue o turno de onde parou e passe a vez quando terminar.' : 'Não é a sua vez: não passe a vez.');
   else situacao = minhaVez ? `Começou a sua vez (turno ${estado.turno}). Jogue o turno inteiro e passe a vez no fim.`
     : 'Não é a sua vez. Veja se há algo a fazer agora e chame encerrar sem passar a vez.';
-  return `${situacao}\n\nVocê é ${eu.nome}. Mesa agora:\n${estadoParaIA(ji)}`;
+  const contra = oponenteEhIA(ji) ? `\nO seu oponente, ${J((ji + 1) % estado.jogadores.length).nome}, também é uma IA. Uma pessoa media a partida: ela fala com você pelo painel e pode desfazer jogadas. Jogue contra o oponente normalmente e, quando precisar de uma resposta dele (bloqueios, respostas na pilha), pergunte, que a pessoa repassa.` : '';
+  return `${situacao}${contra}\n\nVocê é ${eu.nome}. Mesa agora:\n${estadoParaIA(ji)}`;
 }
 
 // Chamada direta do navegador à API da Anthropic, com a chave de quem joga
@@ -1609,6 +1621,7 @@ function mensagemDeErro(st, msg) {
 // Laço da IA: manda a mesa, aplica as ações pedidas e devolve o resultado, até ela chamar "encerrar"
 async function rodarIA(ji, pedido = null) {
   if (ia.rodando || ji < 0 || J(ji)?.controle !== 'ia' || estado.fase !== 'jogo') return;
+  if (J(ji).via === 'conector') return; // essa joga pelo claude.ai / ChatGPT, não por aqui
   if (!cfgIA.chave) { modalConfigIA('Cole a sua chave da API para a IA jogar.'); return; }
   ia.rodando = true; ia.ji = ji; ia.controle = new AbortController();
   render();
@@ -1643,9 +1656,19 @@ async function rodarIA(ji, pedido = null) {
   } catch (e) {
     if (e?.name !== 'AbortError') falaIA(limparSegredo(e?.message || 'Erro desconhecido.'), 'erro');
   } finally {
+    const parada = !ia.controle || ia.controle.signal.aborted;
     ia.rodando = false; ia.pergunta = null; ia.controle = null;
     salvar(); render();
+    if (!parada) seguirParaProximaIA(ji);
   }
+}
+// IA x IA: quando uma IA passa a vez, a próxima continua. A da chave começa sozinha (se a opção
+// "começa a jogar sozinha" estiver ligada); a do conector precisa de um "Sua vez" no chat dela.
+function seguirParaProximaIA(deJi) {
+  const v = estado.vez;
+  if (estado.fase !== 'jogo' || v === deJi || J(v)?.controle !== 'ia') return;
+  if (ehIAdaChave(v)) { if (cfgIA.autoTurno && cfgIA.chave) setTimeout(() => rodarIA(v), 600); }
+  else mostrarAviso(`A vez é de ${J(v).nome}, que joga pelo conector: diga “Sua vez” na conversa dela${porVaga().length > 1 ? ` (o conector da vaga ${v + 1})` : ''}.`);
 }
 function pararIA() {
   if (!ia.rodando) return;
@@ -1655,28 +1678,37 @@ function pararIA() {
   falaIA('IA parada.', 'erro');
 }
 
-function htmlPainelIA() {
-  const ji = idxIA(); if (ji < 0) return '';
-  const jog = J(ji);
+// Um painel para cada IA da mesa (IA x pessoa: um; IA x IA: dois)
+const htmlPaineisIA = () => iasNaMesa().map(htmlPainelIA).join('');
+function htmlPainelIA(ji) {
+  const jog = J(ji), via = viaDe(jog), sozinha = iasNaMesa().length === 1;
   // mensagens que o Claude escreveu pelo conector (ficam no estado, então aparecem em todos os aparelhos)
-  const doConector = (estado.mensagens || []).slice(-15).map(m => ({ tipo: 'fala', texto: `${m.hora} · ${m.autor}: ${m.texto}` }));
-  const feed = [...doConector, ...ia.feed].slice(-30).map(f => `<div class="fala ${f.tipo}">${f.tipo === 'humano' ? 'Você: ' : ''}${esc(f.texto)}</div>`).join('')
+  const doConector = via === 'conector' || sozinha
+    ? (estado.mensagens || []).slice(-15).map(m => ({ tipo: 'fala', texto: `${m.hora} · ${m.autor}: ${m.texto}` })) : [];
+  const daChave = via === 'api' || sozinha ? ia.feed.filter(f => sozinha || f.ji === ji) : [];
+  const feed = [...doConector, ...daChave].slice(-30).map(f => `<div class="fala ${f.tipo}">${f.tipo === 'humano' ? 'Você: ' : ''}${esc(f.texto)}</div>`).join('')
     || `<div class="sutil">${esc(jog.nome)} ainda não jogou nesta sessão.</div>`;
+  const minha = ia.rodando && ia.ji === ji;
   let corpo;
-  if (!cfgIA.chave && sync.ativo) corpo = `<p class="sutil">${esc(jog.nome)} joga pelo conector no claude.ai: abra a conversa em que o conector está ligado e diga “sua vez” (ou conte o que você fez). As jogadas e as mensagens dele aparecem aqui na hora.</p>
-    <div class="acoes"><button data-a="online">Endereço do conector</button><button data-a="configIA">Usar chave da API</button></div>`;
+  if (via === 'conector' && sync.ativo) corpo = `<p class="sutil">${esc(jog.nome)} joga pelo conector${porVaga().length > 1 ? ` da vaga ${ji + 1} (endereço terminado em /j${ji + 1})` : ''} (claude.ai ou ChatGPT): abra a conversa em que o conector está ligado e diga “Sua vez” (ou conte o que aconteceu). As jogadas e as mensagens aparecem aqui na hora.</p>
+    <div class="acoes"><button data-a="online">Endereço do conector</button>${sozinha ? '<button data-a="configIA">Usar chave da API</button>' : ''}</div>`;
+  else if (via === 'conector') corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar pelo conector, ligue a partida online (botão Online no topo) e cole o endereço do conector no claude.ai ou no ChatGPT.</p>
+    <div class="acoes"><button class="pri" data-a="online">Partida online</button>${sozinha ? '<button data-a="configIA">Usar chave da API</button>' : ''}</div>`;
   else if (!cfgIA.chave) corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar sozinha, cole a sua chave da API da Anthropic.</p>
     <div class="acoes"><button class="pri" data-a="configIA">Configurar a IA</button></div>`;
-  else if (ia.pergunta) corpo = `<div class="pergunta"><b>${esc(jog.nome)} pergunta:</b> ${esc(ia.pergunta.texto)}</div>
+  else if (minha && ia.pergunta) corpo = `<div class="pergunta"><b>${esc(jog.nome)} pergunta:</b> ${esc(ia.pergunta.texto)}</div>
     <textarea id="respIA" rows="2" placeholder="Sua resposta (Enter envia)">${esc(ia.rascunho)}</textarea>
     <div class="acoes"><button class="pri" data-a="responderIA">Responder</button><button data-a="pararIA">Parar a IA</button></div>`;
-  else if (ia.rodando) corpo = `<div class="pensando">${esc(jog.nome)} está pensando…</div>
+  else if (minha) corpo = `<div class="pensando">${esc(jog.nome)} está pensando…</div>
     <div class="acoes"><button data-a="pararIA">Parar a IA</button></div>`;
-  else corpo = `<textarea id="msgIA" rows="2" placeholder="Fale com ${esc(jog.nome)} (Enter envia): “Ataco com Dina e o Zumbi, você bloqueia?”">${esc(ia.rascunho)}</textarea>
-    <div class="acoes"><button class="pri" data-a="enviarIA">Enviar</button>${estado.vez === ji ? `<button data-a="jogarIA">${esc(jog.nome)} joga a vez</button>` : ''}</div>`;
-  return `<section class="painel-ia" aria-label="Oponente por IA">
-    <div class="cab"><b>${esc(jog.nome)} · IA</b><span class="sutil">${esc(nomeModelo())} · nesta sessão: ${ia.uso.entrada.toLocaleString('pt-BR')} tokens de entrada, ${ia.uso.saida.toLocaleString('pt-BR')} de saída</span>
-    <button class="min" data-a="configIA">Configurar</button></div>
+  else if (ia.rodando) corpo = `<p class="sutil">${esc(J(ia.ji)?.nome || 'A outra IA')} está jogando. ${esc(jog.nome)} espera a vez dela.</p>`;
+  else corpo = `<textarea data-ia="msg" data-j="${ji}" rows="2" placeholder="Fale com ${esc(jog.nome)} (Enter envia): “Ataco com Dina e o Zumbi, você bloqueia?”">${esc(ia.alvo === ji ? ia.rascunho : '')}</textarea>
+    <div class="acoes"><button class="pri" data-a="enviarIA" data-j="${ji}">Enviar</button>${estado.vez === ji ? `<button data-a="jogarIA" data-j="${ji}">${esc(jog.nome)} joga a vez</button>` : ''}</div>`;
+  const info = via === 'conector' ? 'pelo conector'
+    : `${esc(nomeModelo())} · nesta sessão: ${ia.uso.entrada.toLocaleString('pt-BR')} tokens de entrada, ${ia.uso.saida.toLocaleString('pt-BR')} de saída`;
+  return `<section class="painel-ia" aria-label="IA ${esc(jog.nome)}">
+    <div class="cab"><b>${esc(jog.nome)} · IA</b><span class="sutil">${info}</span>
+    ${via === 'api' || sozinha ? '<button class="min" data-a="configIA">Configurar</button>' : ''}</div>
     <details class="feed-det" ${ui.feedAberto ? 'open' : ''}><summary>Log e mensagens</summary><div class="feed" aria-live="polite">${feed}</div></details>${corpo}</section>`;
 }
 
@@ -1684,7 +1716,7 @@ function modalConfigIA(aviso = '') {
   const opc = (lista, atual) => lista.map(([v, r]) => `<option value="${v}" ${v === atual ? 'selected' : ''}>${esc(r)}</option>`).join('');
   abrirModal(`<h3><span>Oponente por IA</span>${btFechar}</h3>
     ${aviso ? `<p class="mau">${esc(aviso)}</p>` : ''}
-    <p class="sutil">Na preparação, escolha "Claude (IA)" em "Quem controla" para o jogador que a IA vai jogar. A mesa chama a API da Anthropic direto deste navegador, com a sua chave.</p>
+    <p class="sutil">Na preparação, escolha "IA pela chave da API" em "Quem controla" para o jogador que a IA vai jogar (pode ser mais de um: IA x IA). A mesa chama a API da Anthropic direto deste navegador, com a sua chave.</p>
     <div class="aviso-custo">O uso é cobrado na sua conta da API da Anthropic, por tokens, e cada vez da IA faz várias chamadas com a mesa inteira. O painel da IA mostra quantos tokens já foram gastos. Crie a chave em <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com/settings/keys</a>; a conta da API precisa de créditos e é separada da assinatura do claude.ai.</div>
     <div class="form">
       <label style="grid-column:1/-1">Chave da API <input id="iaChave" type="password" autocomplete="off" spellcheck="false" placeholder="${cfgIA.chave ? 'Chave guardada neste navegador (cole outra para trocar)' : 'sk-ant-…'}"></label>
@@ -1854,8 +1886,11 @@ async function puxar() {
       const r2 = await pedir('estado?cache=1'); const d2 = await r2.json();
       if (r2.ok) cartas = d2.cartas;
     }
+    const vezAntes = estado.vez, faseAntes = estado.fase;
     aplicarRemoto(d.estado, d.revisao, cartas);
     definirStatus('conectado');
+    // IA x IA: a IA do conector passou a vez; se caiu numa IA da chave, ela começa sozinha
+    if (faseAntes === 'jogo' && estado.vez !== vezAntes && J(vezAntes)?.controle === 'ia' && !ia.rodando) seguirParaProximaIA(vezAntes);
   } catch (_) { definirStatus('offline'); }
 }
 
@@ -1939,7 +1974,7 @@ function confirmarEntrar() {
 function htmlOnline() {
   if (!sync.ativo) return `
     <p class="sutil">Com a partida online, o Claude joga pelo claude.ai (como conector) e a mesa se atualiza sozinha, em qualquer aparelho. Sem servidor, a mesa continua funcionando só neste aparelho, como sempre. Passo a passo para criar o servidor grátis: <code>servidor/README.md</code>.</p>
-    <p class="sutil">Antes de começar a partida, escolha “Claude (IA…)” em “Quem controla” no jogador que o Claude vai controlar.</p>
+    <p class="sutil">Antes de começar a partida, escolha “IA pelo conector” em “Quem controla” no jogador que o Claude (ou o ChatGPT) vai controlar.</p>
     <label class="sutil">Servidor da partida (endereço do seu Worker)
       <input id="srvUrl" value="${esc(cfgSrv.url)}" placeholder="https://mesa-commander.seunome.workers.dev" autocomplete="off" spellcheck="false" style="width:100%"></label>
     <div class="acoes"><button class="pri" data-a="criarOnline">Criar partida online</button></div>
@@ -1949,17 +1984,26 @@ function htmlOnline() {
     <p class="mau" id="erroOnline"></p>`;
   return `
     <div class="online-ok"><b>Partida online ativa</b> · <span id="statusOnline">${esc(TEXTOS_STATUS[sync.status] || '')}</span></div>
-    <label class="sutil">Endereço do conector: cole no claude.ai
-      <input id="endConector" readonly value="${esc(enderecoConector())}" style="width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px"></label>
-    <div class="acoes"><button class="pri" data-a="copiarConector">Copiar endereço</button></div>
+    ${htmlEnderecosConector()}
     <ol class="sutil">
-      <li>No claude.ai, abra Configurações → Conectores → Adicionar conector personalizado.</li>
-      <li>Dê um nome (por exemplo, Mesa Commander), cole o endereço acima e confirme.</li>
-      <li>Numa conversa, ative o conector e escreva: “Vamos jogar Magic na mesa. Você é o Claude: comece com ver_mesa.”</li>
+      <li>No claude.ai, abra Configurações → Conectores → Adicionar conector personalizado (no ChatGPT, o conector fica em Configurações → Conectores).</li>
+      <li>Dê um nome (por exemplo, Mesa Commander), cole o endereço acima e confirme.${porVaga().length > 1 ? ' Com duas IAs pelo conector, cada uma recebe o endereço da sua vaga: dois conectores (um em cada chat ou um em cada serviço), cada um com um nome diferente.' : ''}</li>
+      <li>Numa conversa, ative o conector e escreva: “Vamos jogar Magic na mesa. Comece com ver_mesa.”</li>
     </ol>
     <p class="aviso-custo">Quem tiver este endereço pode ler e mexer na partida. Não compartilhe. Para abrir a mesma partida em outro aparelho, use “Entrar na partida” lá com este mesmo endereço.</p>
     <div class="acoes"><button data-a="desconectarOnline">Desconectar</button><button data-a="apagarOnline">Apagar do servidor</button></div>
     <p class="mau" id="erroOnline"></p>`;
+}
+// IAs pelo conector. Com mais de uma, cada uma ganha um endereço da sua vaga (…/j1, …/j2):
+// o servidor sabe por qual jogador cada conector joga.
+const porVaga = () => estado.jogadores.map((_, i) => i).filter(i => viaDe(J(i)) === 'conector');
+function htmlEnderecosConector() {
+  const vagas = porVaga();
+  const campo = (rotulo, valor, k) => `<label class="sutil">${rotulo}
+      <input id="endConector${k}" readonly value="${esc(valor)}" style="width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px"></label>
+    <div class="acoes"><button class="pri" data-a="copiarConector" data-k="${k}">Copiar endereço</button></div>`;
+  if (vagas.length < 2) return campo('Endereço do conector: cole no claude.ai ou no ChatGPT', enderecoConector(), '');
+  return vagas.map(i => campo(`Conector de ${esc(J(i).nome)} (vaga ${i + 1})`, `${enderecoConector()}/j${i + 1}`, i + 1)).join('');
 }
 function modalOnline() { abrirModal(`<h3><span>Partida online</span>${btFechar}</h3>${htmlOnline()}`); }
 
@@ -1995,10 +2039,11 @@ const acoes = {
   carregar: d => carregarDeck(+d.j),
   comecar: () => {
     agir(comecarPartida);
-    if (idxIA() >= 0 && cfgIA.chave) estado.decisaoMao[idxIA()] = 'ficou'; // a IA por API decide a mão ao começar
+    const daChave = cfgIA.chave ? iasNaMesa().filter(ehIAdaChave) : [];
+    daChave.forEach(i => { estado.decisaoMao[i] = 'ficou'; }); // a IA por API decide a mão ao começar
     ia.feed = [];
     // Com a IA na mesa, ela decide a mão inicial (e joga, se for a primeira)
-    if (idxIA() >= 0 && cfgIA.chave) rodarIA(idxIA(), { tipo: 'inicio' });
+    if (daChave.length) rodarIA(daChave.includes(estado.vez) ? estado.vez : daChave[0], { tipo: 'inicio' });
   },
   ver: d => modalCarta(+d.j, d.u),
   pilha: d => modalPilha(+d.j, d.z),
@@ -2202,13 +2247,14 @@ const acoes = {
   passar: () => {
     // Se o oponente é o Claude pelo conector, ele pode responder no fim do turno antes de a vez mudar de verdade
     const prox = (estado.vez + 1) % estado.jogadores.length;
-    if (!estado.prioridade && J(estado.vez).controle !== 'ia' && J(prox).controle === 'ia' && sync.ativo && !cfgIA.chave) {
+    if (!estado.prioridade && J(estado.vez).controle !== 'ia' && viaDe(J(prox)) === 'conector' && sync.ativo) {
       agir(() => { estado.etapa = 'fim'; estado.prioridade = { de: estado.vez, para: prox }; }, `${J(estado.vez).nome} passou a vez: esperando ${J(prox).nome} responder no fim do turno`);
       return;
     }
+    const de = estado.vez;
     agir(passarVez, 'Passou a vez');
-    // Se a vez caiu na IA, ela começa sozinha (quando essa opção está ligada)
-    if (J(estado.vez).controle === 'ia' && cfgIA.autoTurno && cfgIA.chave) rodarIA(estado.vez);
+    // Se a vez caiu numa IA, a da chave começa sozinha (quando essa opção está ligada); a do conector recebe um aviso
+    seguirParaProximaIA(de);
   },
   passarAgora: () => {
     if (!estado.prioridade) return;
@@ -2257,11 +2303,12 @@ const acoes = {
     salvarCfgIA(); fecharModal(); render();
   },
   esquecerChave: () => { cfgIA.chave = ''; salvarCfgIA(); modalConfigIA(); render(); },
-  enviarIA: () => {
-    const t = ia.rascunho.trim(); if (!t || ia.rodando) return;
-    ia.rascunho = ''; falaIA(t, 'humano'); rodarIA(idxIA(), { texto: t });
+  enviarIA: d => {
+    const ji = d?.j !== undefined ? +d.j : (ia.alvo ?? idxIA());
+    const t = ia.alvo === ji ? ia.rascunho.trim() : ''; if (!t || ia.rodando) return;
+    ia.rascunho = ''; ia.ji = ji; falaIA(t, 'humano'); rodarIA(ji, { texto: t });
   },
-  jogarIA: () => rodarIA(idxIA()),
+  jogarIA: d => rodarIA(d?.j !== undefined ? +d.j : idxIA()),
   responderIA: () => {
     if (!ia.pergunta) return;
     const t = ia.rascunho.trim() || '(sem resposta)';
@@ -2279,8 +2326,8 @@ const acoes = {
   // Partida online
   online: () => { if (estado.fase === 'preparacao') $('#cartaoOnline')?.scrollIntoView({ block: 'center' }); else modalOnline(); },
   criarOnline, entrarOnline, confirmarEntrar,
-  copiarConector: () => {
-    const t = $('#endConector'); t.select();
+  copiarConector: d => {
+    const t = $('#endConector' + (d?.k || '')); if (!t) return; t.select();
     navigator.clipboard?.writeText(t.value).then(() => erroOnline('Endereço copiado.')).catch(() => erroOnline('Selecionei o endereço: copie com Ctrl+C.'));
   },
   desconectarOnline: () => { desligarOnline(); if ($('#modal .modal')) modalOnline(); render(); },
@@ -2302,7 +2349,8 @@ document.addEventListener('click', ev => {
 // Campos da preparação gravam direto no estado
 document.addEventListener('input', ev => {
   const el = ev.target;
-  if (el.id === 'msgIA' || el.id === 'respIA') { ia.rascunho = el.value; return; }
+  if (el.dataset?.ia === 'msg') { ia.rascunho = el.value; ia.alvo = +el.dataset.j; return; }
+  if (el.id === 'respIA') { ia.rascunho = el.value; return; }
   if (el.id === 'srvUrl') { cfgSrv.url = el.value.trim(); salvarCfgSrv(); return; }
   const campo = el.dataset?.campo; if (!campo) return;
   const jog = J(+el.dataset.j);
@@ -2314,11 +2362,12 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   const el = ev.target; const campo = el.dataset?.campo;
   if (campo === 'controle') {
-    // Só um jogador pode ser a IA; a IA tem mão de verdade, escondida na tela
-    const ji = +el.dataset.j;
-    estado.jogadores.forEach((j, i) => { if (el.value === 'ia' && i !== ji && j.controle === 'ia') j.controle = 'humano'; });
-    J(ji).controle = el.value;
-    if (el.value === 'ia') J(ji).maoOculta = false;
+    // Cada IA joga pela chave da API (nesta tela) ou pelo conector. Com duas IAs pelo conector,
+    // cada uma usa o endereço da sua vaga (…/j1, …/j2). A IA tem mão de verdade, escondida na tela.
+    const ji = +el.dataset.j, v = el.value;
+    estado.jogadores.forEach(j => { if (j.controle === 'ia' && !j.via) j.via = viaDe(j); }); // partidas antigas: fixa o caminho
+    if (v === 'humano') { J(ji).controle = 'humano'; delete J(ji).via; }
+    else { J(ji).controle = 'ia'; J(ji).via = v; J(ji).maoOculta = false; }
     salvar(); render(); return;
   }
   if (!campo?.startsWith('cmd')) return;
@@ -2329,8 +2378,10 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') fecharModal();
-  if (ev.key === 'Enter' && !ev.shiftKey && (ev.target.id === 'msgIA' || ev.target.id === 'respIA')) {
-    ev.preventDefault(); acoes[ev.target.id === 'msgIA' ? 'enviarIA' : 'responderIA']();
+  if (ev.key === 'Enter' && !ev.shiftKey && ev.target.dataset?.ia === 'msg') {
+    ev.preventDefault(); ia.rascunho = ev.target.value; ia.alvo = +ev.target.dataset.j; acoes.enviarIA({ j: ev.target.dataset.j });
+  } else if (ev.key === 'Enter' && !ev.shiftKey && ev.target.id === 'respIA') {
+    ev.preventDefault(); acoes.responderIA();
   }
 });
 

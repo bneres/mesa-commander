@@ -265,6 +265,28 @@ describe('historico e atomicidade', () => {
     expect(r.texto).toMatch(/Quem controla/);
   });
 
+  it('IA x IA: cada conector (/j1, /j2) joga com a sua vaga e ve so a propria mao', async () => {
+    const e = estadoEmJogo();
+    e.jogadores[0].controle = 'ia'; e.jogadores[0].via = 'conector';
+    e.jogadores[1].via = 'conector';
+    const segredo = segredoDeExemplo('ia-x-ia');
+    await criarPartida(segredo, e);
+    const um = await conectar(segredo, '/j1'), dois = await conectar(segredo, '/j2');
+    const uids = (r: any) => r.json.mao.map((x: any) => x.uid).sort();
+    expect(uids(await chamar(um, 'ver_minha_mao'))).toEqual(e.jogadores[0].zonas.mao.map(x => x.uid).sort());
+    expect(uids(await chamar(dois, 'ver_minha_mao'))).toEqual(e.jogadores[1].zonas.mao.map(x => x.uid).sort());
+    // a jogada sai no nome de quem joga por aquele endereco
+    expect((await chamar(um, 'mensagem', { texto: 'oi' })).erro).toBe(false);
+    expect((await estadoAtual(segredo)).estado.log[0]).toContain(`${e.jogadores[0].nome} (conector)`);
+    // vaga que nao e IA pelo conector, ou que nao existe
+    const tres = await conectar(segredo, '/j3');
+    expect((await chamar(tres, 'ver_mesa')).texto).toMatch(/não tem a vaga 3/);
+    e.jogadores[0].via = 'api';
+    await gravarEstado(segredo, (await estadoAtual(segredo)).revisao, e);
+    expect((await chamar(um, 'ver_mesa')).texto).toMatch(/vaga 1 .* não está marcada/);
+    expect((await SELF.fetch(`${BASE}/mcp/${segredo}/j9`, { method: 'POST' })).status).toBe(404);
+  });
+
   it('partidas diferentes sao isoladas', async () => {
     const a = await novaPartida('iso-a');
     const b = await novaPartida('iso-b');

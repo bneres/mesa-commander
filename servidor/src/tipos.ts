@@ -49,6 +49,7 @@ export interface Jogador {
   nome: string;
   maoOculta: boolean;
   controle: 'humano' | 'ia';
+  via?: 'api' | 'conector'; // por onde a IA joga: chave da API (na página) ou conector; partidas antigas não têm
   lista: string;
   itens: unknown[];
   comandantes: string[];

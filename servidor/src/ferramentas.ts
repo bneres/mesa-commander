@@ -79,6 +79,7 @@ PROTOCOLO DA PARTIDA (siga sempre)
 7. Responder a um lance da pessoa: diga o que vai fazer ("vou desfazer até X para responder com Y"), use desfazer(ate: ...), jogue a resposta e deixe a pessoa refazer a jogada dela. Só quando a resposta for legítima pelas regras.
 GATILHOS: a mesa lê o texto das cartas em campo e LEMBRA o que pode ter disparado (campo "gatilhos" de cada resultado; gatilhosNaMesa em ver_mesa tem todos). Ela não resolve nem decide se se aplica: leia a linha, confira condição e alvo, e resolva (criar_ficha, comprar, marcadores, ajustar_vida...). Ao ler desdeSuaUltimaJogada, cruze com gatilhosNaMesa para os gatilhos de jogadas da pessoa.
 NÃO PARAR: [pendente] em cada resultado diz o que falta (pilha, combate, passar_vez). Continue até não haver pendência sua; só pare para esperar a pessoa. Termine com os [botões].
+IA x IA: se o seu oponente também é uma IA (o [pendente] diz "outra IA"), uma pessoa media: as mensagens no chat são dessa pessoa, que repassa a vez a você ("Sua vez") e as falas do oponente. A outra IA joga pela chave da API na própria mesa ou por outro conector (cada vaga tem o seu endereço, terminado em /j1, /j2…). Jogue normalmente e termine o turno com passar_vez.
 O que a mesa NÃO faz (você faz à mão e conta à pessoa): aplicar efeitos dos gatilhos, efeitos contínuos de P/R (use definir_pt), validar mana e regras.
 
 O QUE SÓ A PESSOA FAZ NA MESA (peça quando precisar)
@@ -91,7 +92,8 @@ A mesa não aplica regras nem mana: quem confere são vocês dois.`;
 
 type Forma = z.ZodRawShape;
 
-export function criarServidorMcp(api: ApiPartida): McpServer {
+// `vaga`: o jogador deste conector (o /jN do endereço, 0 = vaga 1). Sem vaga, vale a IA marcada "pelo conector".
+export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
   const servidor = new McpServer(
     { name: 'mesa-commander', version: '1.0.0' },
     { instructions: INSTRUCOES }
@@ -135,7 +137,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   const jogada = <T>(fn: (m: Mesa, ator: Ator) => T, opc: { exigeJogo?: boolean } = {}) =>
     api.mutar((m, revisao) => {
       if (opc.exigeJogo !== false) L.exigirPartidaEmJogo(m.estado);
-      const ator = L.criarAtor(m.estado);
+      const ator = L.criarAtor(m.estado, vaga);
       const antes = observar(m);
       const r = fn(m, ator);
       return comResumo(r, L.resumoMesa(m, ator.ji, revisao), gatilhosDesde(m, antes, ator.ji));
@@ -145,7 +147,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
   async function leitura<T>(fn: (m: Mesa, ji: number, revisao: number) => T): Promise<T> {
     const { estado, cartas, revisao } = await api.ler();
     if (!estado) throw new ErroJogo('A partida ainda não foi criada na mesa. Peça para a pessoa tocar em "Criar partida online" na Mesa Commander.');
-    return fn({ estado, cartas }, L.indiceDaIA(estado), revisao);
+    return fn({ estado, cartas }, L.indiceDaIA(estado, vaga), revisao);
   }
 
   const uid = z.string().min(1).describe('uid da carta, como aparece em ver_mesa');
@@ -443,7 +445,7 @@ export function criarServidorMcp(api: ApiPartida): McpServer {
       const fichas = await Promise.all(prontas.map(p => p.nome === 'criar_ficha' ? buscarFicha(p.x.nome, pt(p.x.poder_resistencia), p.x.cor ?? '') : null));
       return api.mutar((m, revisao) => {
         if (prontas.some(p => p.nome !== 'mensagem')) L.exigirPartidaEmJogo(m.estado);
-        const ator = L.criarAtor(m.estado);
+        const ator = L.criarAtor(m.estado, vaga);
         const antes = observar(m);
         const resultados = prontas.map((p, i) => {
           try { return ACOES[p.nome].roda(m, ator, p.x, fichas[i]); }

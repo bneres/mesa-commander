@@ -160,6 +160,7 @@ As versões de `vitest` e do pacote de testes da Cloudflare estão fixadas de pr
 | `GET /api/<segredo>/eventos` | Eventos SSE (`event: estado`, dados `{ "revisao", "autor" }`) a cada nova revisão. |
 | `DELETE /api/<segredo>` | Apaga a partida. |
 | `POST /mcp/<segredo>` | Conector MCP (Streamable HTTP, sem sessão, respostas em JSON). |
+| `POST /mcp/<segredo>/j1` … `/j4` | O mesmo conector, preso a uma vaga: para IA x IA, cada IA usa o endereço do seu jogador (marcado "IA pelo conector" na mesa). |
 
 O estado tem o mesmo formato JSON que a mesa guarda no `localStorage`. Os campos novos (`etapa`, `pilha`, `mensagens`) são opcionais.
 

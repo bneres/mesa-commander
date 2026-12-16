@@ -2,7 +2,8 @@
 // repassa o pedido ao Durable Object daquela partida. Sem segredo válido, nada é lido
 // nem gravado (o Durable Object nem é acordado).
 //
-//   POST   /mcp/<segredo>                  conector MCP (claude.ai)
+//   POST   /mcp/<segredo>                  conector MCP (claude.ai, ChatGPT): joga com a IA marcada "pelo conector"
+//   POST   /mcp/<segredo>/j1 … /j4         conector de uma vaga só (IA x IA: um endereço para cada IA)
 //   GET    /api/<segredo>/estado           estado da partida (?desde=N&cache=1)
 //   PUT    /api/<segredo>/estado           grava o estado da mesa (com controle de revisão)
 //   GET    /api/<segredo>/eventos          avisos em tempo real (SSE)
@@ -58,8 +59,10 @@ export default {
 
     let destino: string;
     if (tipo === 'mcp') {
-      if (resto && resto !== '/') return com(resposta({ erro: 'Não encontrado.' }, 404));
-      destino = '/mcp';
+      const vaga = resto.match(/^\/j([1-4])\/?$/);
+      if (vaga) destino = `/mcp/j${vaga[1]}`;
+      else if (resto && resto !== '/') return com(resposta({ erro: 'Não encontrado.' }, 404));
+      else destino = '/mcp';
     } else if (resto === '/estado' || resto === '/eventos') destino = resto;
     else if ((resto === '' || resto === '/') && request.method === 'DELETE') destino = '/apagar';
     else return com(resposta({ erro: 'Não encontrado.' }, 404));
