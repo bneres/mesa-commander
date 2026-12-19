@@ -104,18 +104,46 @@ export function indiceDaIA(estado: Estado, vaga?: number): number {
     : 'Nenhum jogador está marcado como IA. Na preparação da mesa, escolha "IA pelo conector" em "Quem controla".');
   return i;
 }
+// Mesa de 3 ou 4 jogadores (no 1x1 "o oponente" basta; aqui é preciso dizer qual).
+export const mesaGrande = (estado: Estado) => estado.jogadores.length > 2;
 // Quem é o oponente, em palavras: "a pessoa" ou, se ele também é uma IA, "o oponente (outra IA)".
 export const quemEOponente = (estado: Estado, ji: number) =>
-  estado.jogadores[oponenteDe(estado, ji)]?.controle === 'ia' ? 'o oponente (outra IA; uma pessoa media a partida)' : 'a pessoa';
-export const oponenteDe = (estado: Estado, ji: number) => (ji + 1) % estado.jogadores.length;
+  mesaGrande(estado) ? 'os outros jogadores' : estado.jogadores[oponenteDe(estado, ji)]?.controle === 'ia' ? 'o oponente (outra IA; uma pessoa media a partida)' : 'a pessoa';
+// O próximo jogador que ainda está no jogo, em ordem de turno (os derrotados são pulados).
+// No 1x1 é sempre o outro.
+export function oponenteDe(estado: Estado, ji: number): number {
+  const n = estado.jogadores.length;
+  for (let k = 1; k < n; k++) { const i = (ji + k) % n; if (!derrotado(estado.jogadores[i])) return i; }
+  return (ji + 1) % n;
+}
+// Quem este atacante ataca
+export const defensorDe = (estado: Estado, inst: Inst): number =>
+  (inst.atacaJ !== undefined && estado.jogadores[inst.atacaJ] ? inst.atacaJ : oponenteDe(estado, estado.vez));
+
+// "eu", "oponente", "j3" (vaga) ou o nome de um jogador -> índice. "oponente" só serve quando há um só no jogo.
+export function qualJogador(estado: Estado, ji: number, quem: string): number {
+  const js = estado.jogadores, q = norm(quem);
+  if (q === 'eu') return ji;
+  const nomes = js.map((j, i) => `"j${i + 1}" (${j.nome}${i === ji ? ', você' : ''}${derrotado(j) ? ', derrotado' : ''})`).join(', ');
+  if (q === 'oponente') {
+    if (!mesaGrande(estado) || js.filter((j, i) => i !== ji && !derrotado(j)).length === 1) return oponenteDe(estado, ji);
+    throw new ErroJogo(`Há mais de um oponente nesta mesa: diga qual jogador. Opções: ${nomes}.`);
+  }
+  const v = /^j([1-4])$/.exec(q);
+  const i = v ? +v[1] - 1 : js.findIndex(j => norm(j.nome) === q);
+  if (!js[i]) throw new ErroJogo(`Não achei o jogador "${quem}". Opções: ${nomes}.`);
+  return i;
+}
 
 // Uma linha com o essencial da mesa, que acompanha o resultado de cada jogada
 // (assim o Claude não precisa chamar ver_mesa a cada passo). `revisao` serve de `desde` em ver_mesa.
 export function resumoMesa(m: Mesa, ji: number, revisao: number): string {
   const e = m.estado, eu = e.jogadores[ji], op = e.jogadores[oponenteDe(e, ji)];
+  const outros = e.jogadores.filter((_, i) => i !== ji), grande = mesaGrande(e);
+  const maoDe = (j: Jogador) => (j.maoOculta ? j.maoQtd : j.zonas.mao.length);
   const pilha = (e.pilha ?? []).map(p => nomeDe(m, p));
-  return `T${e.turno} · vez de ${e.jogadores[e.vez]?.nome}${e.etapa ? ' · ' + nomeEtapa(e.etapa) : ''} · vida ${eu.nome} ${eu.vida} / ${op.nome} ${op.vida}`
-    + ` · sua mão ${eu.zonas.mao.length} · mão do oponente ${op.maoOculta ? op.maoQtd : op.zonas.mao.length} · pilha ${pilha.length ? pilha.join(', ') : 'vazia'} · revisão ${revisao}`
+  return `T${e.turno} · vez de ${e.jogadores[e.vez]?.nome}${e.etapa ? ' · ' + nomeEtapa(e.etapa) : ''} · vida ${eu.nome} ${eu.vida} / ${grande ? outros.map(j => `${j.nome} ${j.vida}${derrotado(j) ? ' (derrotado)' : ''}`).join(' / ') : `${op.nome} ${op.vida}`}`
+    + ` · sua mão ${eu.zonas.mao.length} · ${grande ? 'mãos: ' + outros.map(j => `${j.nome} ${maoDe(j)}`).join(', ') : `mão do oponente ${maoDe(op)}`} · pilha ${pilha.length ? pilha.join(', ') : 'vazia'} · revisão ${revisao}`
     + `\n[pendente] ${pendencias(m, ji)}\n[botões] ${BOTOES}`;
 }
 
@@ -128,13 +156,16 @@ export function pendencias(m: Mesa, ji: number): string {
   if (e.fase !== 'jogo') return 'a partida não está em jogo.';
   const p: string[] = [];
   const quem = quemEOponente(e, ji);
-  if (e.prioridade?.para === ji) p.push(`${quem} passou a vez e espera você: responda se quiser e chame passar_prioridade`);
+  if (e.prioridade?.para === ji) p.push(`${mesaGrande(e) ? e.jogadores[e.prioridade.de].nome : quem} passou a vez e espera você: responda se quiser e chame passar_prioridade`);
   const pilha = e.pilha ?? [];
   if (pilha.length) p.push(`pilha com ${pilha.length} item(ns): responda ou resolva (resolver_pilha)`);
-  const atacando = combate(m).length > 0;
-  if (atacando) p.push(e.vez === ji ? 'atacantes declarados: leia os bloqueios (ver_mesa, combate) e chame resolver_combate' : `${quem} atacou: declare seus bloqueios (bloquear) e chame resolver_combate`);
+  const atacantes = e.jogadores[e.vez].zonas.campo.filter(x => x.atacando);
+  // na mesa grande, o ataque a outro jogador não é pendência deste
+  const atacando = atacantes.some(x => e.vez === ji || !mesaGrande(e) || defensorDe(e, x) === ji);
+  if (atacando && e.vez !== ji && mesaGrande(e)) p.push(`${e.jogadores[e.vez].nome} atacou VOCÊ: declare seus bloqueios (bloquear); chame resolver_combate só depois que todos os atacados tiverem bloqueado`);
+  else if (atacando) p.push(e.vez === ji ? 'atacantes declarados: leia os bloqueios (ver_mesa, combate) e chame resolver_combate' : `${quem} atacou: declare seus bloqueios (bloquear) e chame resolver_combate`);
   if (e.vez === ji && !e.prioridade) p.push(`é a sua vez (${nomeEtapa(e.etapa) ?? 'sem etapa'}): continue as jogadas e termine com passar_vez; gatilhos e dano são seus`);
-  return p.length ? p.join('; ') + `. Só pare de chamar ferramentas se estiver esperando ${quem}.` : `nada. Aguarde ${quem} (a vez é do oponente).`;
+  return p.length ? p.join('; ') + `. Só pare de chamar ferramentas se estiver esperando ${quem}.` : `nada. Aguarde ${quem} (a vez é ${mesaGrande(e) ? `de ${e.jogadores[e.vez].nome}` : 'do oponente'}).`;
 }
 
 export function criarAtor(estado: Estado, vaga?: number): Ator {
@@ -203,7 +234,7 @@ export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: str
   // a carta deixa de ser "item da pilha": tira os campos extras
   delete (inst as Partial<ItemPilha>).dono; delete (inst as Partial<ItemPilha>).alvo;
   delete inst.revelada; // ao mudar de zona a carta volta a ser oculta
-  delete inst.atacando; delete inst.bloqueia; // sair do campo tira a carta do combate
+  delete inst.atacando; delete inst.atacaJ; delete inst.bloqueia; // sair do campo tira a carta do combate
   for (const j of estado.jogadores) for (const y of j.zonas.campo) if (y.bloqueia === inst.uid) delete y.bloqueia;
   soltarAnexos(estado, inst); // sair do campo desfaz os anexos (da carta e dos que estavam nela)
 
@@ -264,7 +295,7 @@ export function cartaParaIA(m: Mesa, jog: Jogador, inst: Inst, comTexto: boolean
   if (inst.donoOriginal !== undefined) o.dono = m.estado.jogadores[inst.donoOriginal]?.nome;
   if (inst.virada) o.virada = true;
   if (inst.revelada) o.revelada = true;
-  if (inst.atacando) o.atacando = true;
+  if (inst.atacando) { o.atacando = true; if (mesaGrande(m.estado)) o.ataca = m.estado.jogadores[defensorDe(m.estado, inst)].nome; }
   if (inst.bloqueia) { const b = achar(m.estado, inst.bloqueia); if (b) o.bloqueia = { uid: inst.bloqueia, nome: nomeDe(m, b.inst) }; }
   if (inst.verso) o.transformada = true;
   if (inst.anexa) { const h = achar(m.estado, inst.anexa); o.anexadaA = { uid: inst.anexa, nome: h ? nomeDe(m, h.inst) : '?' }; }
@@ -315,7 +346,9 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
   const { estado } = m;
   const oi = oponenteDe(estado, ji);
   // partes comuns aos dois lados da mesa (tudo que é público)
+  const grande = mesaGrande(estado);
   const publico = (jog: Jogador) => ({
+    ...(grande ? { vaga: `j${estado.jogadores.indexOf(jog) + 1}`, ...(derrotado(jog) ? { derrotado: derrotado(jog) } : {}) } : {}),
     nome: jog.nome, vida: jog.vida, veneno: jog.veneno,
     radiacao: jog.radiacao || 0, tentacoesDoAnel: jog.anel || 0, bencaoDaCidade: !!jog.bencao,
     monarca: estado.monarca === estado.jogadores.indexOf(jog),
@@ -327,22 +360,28 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     exilio: jog.zonas.exilio.map(x => ({ uid: x.uid, nome: nomeDe(m, x) }))
   });
   const eu = estado.jogadores[ji], op = estado.jogadores[oi];
+  // de um oponente só se vê a quantidade de cartas na mão, mais as que ele revelou
+  const deFora = (j: Jogador) => ({ ...publico(j), cartasNaMao: j.maoOculta ? j.maoQtd : j.zonas.mao.length,
+    ...(j.zonas.mao.some(x => x.revelada) ? { maoRevelada: j.zonas.mao.filter(x => x.revelada).map(x => cartaParaIA(m, j, x, true)) } : {}) });
+  // os outros, na ordem em que jogam depois deste
+  const outros = estado.jogadores.map((_, k) => (ji + k) % estado.jogadores.length).slice(1);
   return {
     fase: estado.fase, turno: estado.turno, vezDe: estado.jogadores[estado.vez]?.nome, ehSuaVez: estado.vez === ji,
     etapa: estado.etapa ? { id: estado.etapa, nome: nomeEtapa(estado.etapa) } : null,
-    primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0,
+    ...(grande ? { jogadores: estado.jogadores.length, ordemDosTurnos: estado.jogadores.map(j => j.nome) } : {}),
+    primeiroTurnoDeQuemComeca: !grande && estado.turno === 1 && estado.vez === 0,
     desdeSuaUltimaJogada: desdeUltimaJogada(estado, ji),
     pendente: pendencias(m, ji),
     ...(combate(m).length ? { combate: combate(m) } : {}),
-    ...(estado.decisaoMao?.includes('pendente') ? { decisaoDaMao: { voce: estado.decisaoMao[ji], oponente: estado.decisaoMao[oi] } } : {}),
+    ...(estado.decisaoMao?.includes('pendente') ? { decisaoDaMao: { voce: estado.decisaoMao[ji], ...(grande ? { outros: Object.fromEntries(outros.map(i => [estado.jogadores[i].nome, estado.decisaoMao![i]])) } : { oponente: estado.decisaoMao[oi] }) } } : {}),
     ...(estado.prioridade ? { prioridade: estado.prioridade.para === ji
       ? `${estado.jogadores[estado.prioridade.de].nome} passou a vez e espera a sua resposta: jogue o que quiser (instantâneas) e depois chame passar_prioridade.`
+      : grande ? `${estado.jogadores[estado.prioridade.de].nome} passou a vez; ${estado.jogadores[estado.prioridade.para].nome} está respondendo no fim do turno.`
       : 'Você passou a vez; aguardando a resposta do oponente.' } : {}),
     // a sua mão aparece; a do oponente é só uma quantidade
     voce: { ...publico(eu), mao: eu.zonas.mao.map(x => cartaParaIA(m, eu, x, comTexto)) },
-    // do oponente só se vê a quantidade de cartas na mão, mais as que ele revelou
-    oponente: { ...publico(op), cartasNaMao: op.maoOculta ? op.maoQtd : op.zonas.mao.length,
-      ...(op.zonas.mao.some(x => x.revelada) ? { maoRevelada: op.zonas.mao.filter(x => x.revelada).map(x => cartaParaIA(m, op, x, true)) } : {}) },
+    oponente: grande ? undefined : deFora(op),
+    oponentes: grande ? outros.map(i => deFora(estado.jogadores[i])) : undefined,
     pilha: (estado.pilha ?? []).map(p => ({
       uid: p.uid, nome: nomeDe(m, p), dono: estado.jogadores[p.dono]?.nome, ...(p.alvo ? { alvo: p.alvo } : {})
     }))
@@ -375,12 +414,12 @@ export function olharTopo(m: Mesa, ji: number, quantidade: number) {
 
 /* ---------- Jogadas (todas gravam no histórico com o autor) ---------- */
 
-// Quem começa não compra no primeiro turno. A mesa bloqueia a compra na etapa de compra desse turno;
+// No 1x1, quem começa não compra no primeiro turno (com 3 ou mais jogadores, compra). A mesa bloqueia a compra na etapa de compra desse turno;
 // compras por efeito de carta (Jace, Rhystic Study...) passam com efeito=true.
 export function comprar(m: Mesa, ator: Ator, quantidade: number, efeito = false) {
   const { estado } = m;
   const etapaDeCompra = !estado.etapa || ['desvirar', 'manutencao', 'compra'].includes(estado.etapa);
-  if (!efeito && estado.turno === 1 && estado.vez === 0 && ator.ji === estado.vez && etapaDeCompra) {
+  if (!efeito && !mesaGrande(estado) && estado.turno === 1 && estado.vez === 0 && ator.ji === estado.vez && etapaDeCompra) {
     throw new ErroJogo('Quem começa a partida não compra carta no primeiro turno. Se esta compra é de um efeito de carta, chame comprar de novo com efeito=true.');
   }
   const jog = m.estado.jogadores[ator.ji];
@@ -455,27 +494,32 @@ export function combate(m: Mesa) {
   const todos = estado.jogadores.flatMap(j => j.zonas.campo);
   return estado.jogadores[estado.vez].zonas.campo.filter(x => x.atacando).map(x => ({
     atacante: { uid: x.uid, nome: nomeDe(m, x), ...(ptEfetivo(m, x) ? { pt: ptEfetivo(m, x) } : {}) },
+    ...(mesaGrande(estado) ? { ataca: estado.jogadores[defensorDe(estado, x)].nome } : {}),
     bloqueadaPor: todos.filter(y => y.bloqueia === x.uid).map(y => ({ uid: y.uid, nome: nomeDe(m, y), ...(ptEfetivo(m, y) ? { pt: ptEfetivo(m, y) } : {}) }))
   }));
 }
 
 export function limparCombate(estado: Estado) {
-  for (const j of estado.jogadores) for (const x of j.zonas.campo) { delete x.atacando; delete x.bloqueia; }
+  for (const j of estado.jogadores) for (const x of j.zonas.campo) { delete x.atacando; delete x.atacaJ; delete x.bloqueia; }
 }
 
 // Declara atacantes (vira as cartas, a menos que virar=false) e leva o turno à etapa de combate.
-export function atacar(m: Mesa, ator: Ator, uids: string[], virarCartas = true) {
+// `quem` é o jogador atacado; para dividir o ataque, chame uma vez para cada jogador.
+export function atacar(m: Mesa, ator: Ator, uids: string[], virarCartas = true, quem = 'oponente') {
   const { estado } = m;
   if (estado.vez !== ator.ji) throw new ErroJogo('Só dá para atacar na sua vez.');
+  const di = qualJogador(estado, ator.ji, quem), def = estado.jogadores[di], grande = mesaGrande(estado);
+  if (di === ator.ji) throw new ErroJogo('Você não pode atacar a si mesmo.');
+  if (grande && derrotado(def)) throw new ErroJogo(`${def.nome} já está fora do jogo.`);
   const alvos = uids.map(u => {
     const a = exigirNoCampo(m, u);
     if (a.ji !== ator.ji) throw new ErroJogo(`${nomeDe(m, a.inst)} não é sua: só dá para atacar com as suas permanentes.`);
     return a;
   });
-  alvos.forEach(a => { a.inst.atacando = true; if (virarCartas) a.inst.virada = true; });
+  alvos.forEach(a => { a.inst.atacando = true; a.inst.atacaJ = di; if (virarCartas) a.inst.virada = true; });
   if (ETAPAS.findIndex(e => e[0] === estado.etapa) < ETAPAS.findIndex(e => e[0] === 'combate')) estado.etapa = 'combate';
-  registrar(estado, ator.autor, `ataca com ${alvos.map(a => nomeDe(m, a.inst)).join(', ')}${virarCartas ? '' : ' (sem virar)'}`);
-  return `Atacando com: ${alvos.map(a => nomeDe(m, a.inst)).join(', ')}. A pessoa escolhe os bloqueios; leia ver_mesa (combate) e pergunte só se faltar algo.`;
+  registrar(estado, ator.autor, `ataca ${grande ? def.nome + ' ' : ''}com ${alvos.map(a => nomeDe(m, a.inst)).join(', ')}${virarCartas ? '' : ' (sem virar)'}`);
+  return `Atacando ${grande ? def.nome + ' ' : ''}com: ${alvos.map(a => nomeDe(m, a.inst)).join(', ')}. ${grande ? 'Quem foi atacado' : 'A pessoa'} escolhe os bloqueios; leia ver_mesa (combate) e pergunte só se faltar algo.`;
 }
 
 // Diz qual atacante esta permanente bloqueia (sem atacante_uid, deixa de bloquear).
@@ -489,6 +533,8 @@ export function bloquear(m: Mesa, ator: Ator, bloqueadorUid: string, atacanteUid
   }
   const at = exigirNoCampo(m, atacanteUid);
   if (!at.inst.atacando || at.ji === ator.ji) throw new ErroJogo(`${nomeDe(m, at.inst)} não está atacando você agora. Veja os atacantes em ver_mesa (combate).`);
+  const di = defensorDe(m.estado, at.inst);
+  if (mesaGrande(m.estado) && di !== ator.ji) throw new ErroJogo(`${nomeDe(m, at.inst)} está atacando ${m.estado.jogadores[di].nome}, não você: só quem é atacado bloqueia.`);
   b.inst.bloqueia = at.inst.uid;
   registrar(m.estado, ator.autor, `${nomeDe(m, b.inst)} bloqueia ${nomeDe(m, at.inst)}`);
   return `${nomeDe(m, b.inst)} bloqueia ${nomeDe(m, at.inst)}.`;
@@ -502,8 +548,8 @@ export function desvirarTudo(m: Mesa, ator: Ator) {
   return `Suas permanentes foram desviradas (${n} estavam viradas).`;
 }
 
-export function ajustarVida(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', delta: number, motivo?: string) {
-  const alvo = m.estado.jogadores[quem === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji)];
+export function ajustarVida(m: Mesa, ator: Ator, quem: string, delta: number, motivo?: string) {
+  const alvo = m.estado.jogadores[qualJogador(m.estado, ator.ji, quem)];
   const d = Math.trunc(Number(delta)) || 0;
   if (!d) throw new ErroJogo('delta precisa ser um número inteiro diferente de zero.');
   alvo.vida += d;
@@ -512,8 +558,8 @@ export function ajustarVida(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', delta:
   return `${alvo.nome}: vida ${d > 0 ? '+' : ''}${d}, agora ${alvo.vida}.` + (der ? ` ATENÇÃO: ${alvo.nome} está derrotado (${der}).` : '');
 }
 
-export function ajustarVeneno(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', delta: number) {
-  const alvo = m.estado.jogadores[quem === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji)];
+export function ajustarVeneno(m: Mesa, ator: Ator, quem: string, delta: number) {
+  const alvo = m.estado.jogadores[qualJogador(m.estado, ator.ji, quem)];
   const d = Math.trunc(Number(delta)) || 0;
   if (!d) throw new ErroJogo('delta precisa ser um número inteiro diferente de zero.');
   alvo.veneno = Math.max(0, alvo.veneno + d);
@@ -533,9 +579,9 @@ export function revelarCarta(m: Mesa, ator: Ator, uid: string, revelar: boolean)
 
 // Passa uma permanente do campo de um jogador para o campo do outro (Donate, Control Magic...).
 // Marcadores, virada e anexos vão junto. Só o controle muda: se morrer ou for exilada, vai às zonas do dono.
-export function enviarParaMesa(m: Mesa, ator: Ator, uid: string, para: 'eu' | 'oponente') {
+export function enviarParaMesa(m: Mesa, ator: Ator, uid: string, para: string) {
   const a = exigirNoCampo(m, uid);
-  const destino = para === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji);
+  const destino = qualJogador(m.estado, ator.ji, para);
   if (a.ji === destino) throw new ErroJogo(`${nomeDe(m, a.inst)} já está na mesa de ${m.estado.jogadores[destino].nome}.`);
   m.estado.jogadores[a.ji].zonas.campo.splice(a.idx, 1);
   m.estado.jogadores[destino].zonas.campo.push(a.inst);
@@ -629,8 +675,8 @@ export type Status = typeof STATUS[number];
 
 // Radiação e tentações do Anel usam delta; bênção da cidade e monarca usam ativo (true/false).
 // O monarca é um só: tornar alguém monarca tira de quem era.
-export function ajustarStatus(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', status: Status, delta?: number, ativo?: boolean) {
-  const ji = quem === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji);
+export function ajustarStatus(m: Mesa, ator: Ator, quem: string, status: Status, delta?: number, ativo?: boolean) {
+  const ji = qualJogador(m.estado, ator.ji, quem);
   const alvo = m.estado.jogadores[ji];
   let texto: string;
   if (status === 'radiacao' || status === 'anel') {
@@ -652,12 +698,12 @@ export function ajustarStatus(m: Mesa, ator: Ator, quem: 'eu' | 'oponente', stat
 
 // Dano de combate causado por um comandante: soma no dano de comandante de quem recebe
 // e tira a mesma quantidade de vida (igual ao botão da mesa).
-export function danoComandante(m: Mesa, ator: Ator, comandanteUid: string, quem: 'eu' | 'oponente', quantidade: number) {
+export function danoComandante(m: Mesa, ator: Ator, comandanteUid: string, quem: string, quantidade: number) {
   const a = exigirCarta(m.estado, comandanteUid);
   const donoIdx = a.inst.donoOriginal ?? a.ji; // comandante roubado continua sendo do dono original
   const dono = m.estado.jogadores[donoIdx];
   if (a.inst.ficha || !a.inst.carta || !dono.comandantes.includes(a.inst.carta)) throw new ErroJogo('Esse uid não é de um comandante.');
-  const alvoIdx = quem === 'eu' ? ator.ji : oponenteDe(m.estado, ator.ji);
+  const alvoIdx = qualJogador(m.estado, ator.ji, quem);
   if (alvoIdx === donoIdx) throw new ErroJogo('O dano de comandante é contado em quem o recebe, vindo do comandante do outro jogador.');
   const alvo = m.estado.jogadores[alvoIdx];
   const q = limitar(quantidade, 1, 999);
@@ -791,7 +837,7 @@ export function passarFase(m: Mesa, ator: Ator, para?: string) {
 // `turno` conta os turnos de cada jogador (T1 de quem começa, T2 do outro, T3...).
 function trocarVez(estado: Estado, autor: string) {
   limparCombate(estado);
-  estado.vez = (estado.vez + 1) % estado.jogadores.length;
+  estado.vez = oponenteDe(estado, estado.vez); // pula quem já foi derrotado
   estado.turno++;
   estado.etapa = 'desvirar';
   estado.prioridade = null;
@@ -806,12 +852,19 @@ export function passarVez(m: Mesa, ator: Ator) {
   return `Vez passada. Agora é a vez de ${estado.jogadores[estado.vez].nome} (turno ${estado.turno}, etapa de desvirar).`;
 }
 
-// A pessoa passou a vez, mas o turno só muda quando o oponente (o Claude) abre mão da prioridade no fim do turno.
+// A pessoa passou a vez, mas o turno só muda quando quem pode responder (um ou mais, em fila) abre mão da prioridade no fim do turno.
 export function passarPrioridade(m: Mesa, ator: Ator) {
   const { estado } = m;
   const p = estado.prioridade;
   if (!p) throw new ErroJogo('Ninguém está esperando a sua prioridade agora.');
   if (p.para !== ator.ji) throw new ErroJogo('Quem precisa responder é o outro jogador.');
+  const fila = (p.fila ?? []).filter(i => estado.jogadores[i] && !derrotado(estado.jogadores[i]));
+  if (fila.length) { // mais alguém pode responder antes de a vez mudar
+    const [para, ...resto] = fila;
+    estado.prioridade = { de: p.de, para, ...(resto.length ? { fila: resto } : {}) };
+    registrar(estado, ator.autor, 'não responde no fim do turno');
+    return `Sem respostas suas. Agora ${estado.jogadores[para].nome} pode responder, e depois a vez passa.`;
+  }
   estado.vez = p.de; // garante que a troca parte de quem passou
   trocarVez(estado, ator.autor);
   return `Sem respostas: a vez passou. Agora é a vez de ${estado.jogadores[estado.vez].nome} (turno ${estado.turno}, etapa de desvirar).`;

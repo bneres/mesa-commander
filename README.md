@@ -1,6 +1,6 @@
 # Mesa Commander
 
-Mesa visual de Magic: The Gathering para Commander 1x1, num único arquivo HTML.
+Mesa visual de Magic: The Gathering para Commander de 2 a 4 jogadores (pessoas e IAs, em qualquer mistura), num único arquivo HTML.
 
 Cada jogador cola a lista do deck (pré-construído ou próprio). As cartas vêm do Scryfall com imagem, e a mesa mostra campo, terrenos, mão, cemitério, exílio, vida e dano de comandante. Um dos lados pode ser jogado por uma IA (Claude), com a sua própria chave da API da Anthropic.
 
@@ -27,6 +27,15 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Combate e gatilhos no conector.** `resolver_combate` resolve o combate declarado (dano simultâneo com primeiro golpe e golpe duplo, atropelar, toque mortífero, vínculo com a vida, indestrutível, dano de comandante, mortes). A mesa também lê o texto das cartas em campo e **lembra** a IA dos gatilhos que podem ter disparado (terreno entrou → Landfall, atacou, morreu, dano de combate, início de etapa): campo `gatilhos` de cada resultado e `gatilhosNaMesa` em `ver_mesa`. Todo resultado traz `[pendente]` (o que falta, para a IA não parar no meio) e `[botões]` (os botões do chat para pôr no fim da resposta). Se a pessoa jogou algo a que a IA responderia, ela avisa no chat e usa `desfazer` (com `ate`) para voltar àquele ponto, inclusive passos da pessoa. No modo da chave da API o mesmo protocolo está no prompt, e a IA pede que a pessoa use o botão Desfazer.
 
+**Mesa de 3 ou 4.** Na preparação, as vagas vazias têm "Adicionar oponente": uma pessoa, uma IA pela chave ou uma IA pelo conector. Com 2 jogadores, a mesa é a de sempre; com 3 ou 4:
+
+- **Foco** (padrão): uma mesa grande e as outras em miniatura à direita (abas, no celular), sempre na ordem dos turnos. Clique numa miniatura para ver aquela mesa; a de quem está jogando tem borda dourada. "Seguir quem está jogando" troca o foco sozinho. **Grade**: as mesas todas juntas, 2x2.
+- **A sua mão fica fixa embaixo**, mesmo olhando a mesa de outro. Dá para arrastar uma carta dela até a sua miniatura.
+- **Mais de uma pessoa na mesma tela**: as cartas ficam cobertas até a pessoa da vez confirmar ("Passe o aparelho para…"). Se cada um joga no seu aparelho, escolha "Neste aparelho joga: só…".
+- **Ataque**: no detalhe da carta há um botão com o nome de cada jogador. Só quem é atacado pode bloquear.
+- Quem perde é pulado na ordem dos turnos, e quem começa compra no primeiro turno. As IAs pelo conector respondem no fim do turno uma de cada vez.
+- Se uma IA atacar outra, você repassa a pergunta e a resposta (ou marca o bloqueio na mesa). Três ou quatro IAs pela chave gastam bem mais tokens por rodada.
+
 **IA x IA.** Em "Quem controla", cada jogador pode ser uma pessoa, uma **IA pela chave da API** (joga nesta tela) ou uma **IA pelo conector** (claude.ai ou ChatGPT). Dá para pôr duas IAs frente a frente, e você media: repassa a vez ("Sua vez") e as falas entre elas. A IA da chave começa sozinha quando recebe a vez. Com duas IAs pelo conector, cada vaga tem o seu endereço, `…/mcp/<segredo>/j1` e `…/mcp/<segredo>/j2` (a janela Online mostra os dois), e cada conector joga só com o seu jogador e só vê a própria mão.
 
 **Arrastar e soltar.** Segure uma carta (no toque, segure meio segundo) e arraste: solte no campo, nos terrenos, na mão, na zona de comando (só o comandante), no cemitério, no exílio ou no grimório (a mesa pergunta se vai para o topo ou o fundo). Soltar sobre outra carta do campo ou da mão reordena, colocando a carta antes dela. Perto da borda da tela a página rola sozinha, e Esc cancela. Só vale para as zonas do mesmo jogador, e tudo passa pelo Desfazer.
@@ -41,9 +50,13 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 ## Jogar contra a IA
 
-1. Crie uma chave da API em https://platform.claude.com/settings/keys. A conta da API é separada da assinatura do claude.ai e precisa de créditos.
-2. Na mesa, toque em **IA** (no topo), cole a chave, escolha o modelo e toque em **Salvar**.
-3. Na preparação, no jogador que a IA vai controlar, escolha **Claude (IA)** em **Quem controla** e cole o deck dela.
+1. Crie uma chave da API da IA que vai jogar. A conta da API é separada da assinatura do chat e precisa de créditos.
+   - Claude: https://platform.claude.com/settings/keys
+   - Gemini: https://aistudio.google.com/apikey
+   - ChatGPT: https://platform.openai.com/api-keys
+   - Outras (Grok, DeepSeek, Mistral, Llama…): qualquer serviço compatível com a API da OpenAI que aceite chamadas do navegador. O OpenRouter (https://openrouter.ai/keys) aceita e dá acesso a quase todas.
+2. Na mesa, toque em **IA** (no topo), escolha a IA em **Configurar a chave de**, cole a chave, escolha o modelo (o botão **Buscar modelos** lista os que a chave pode usar) e toque em **Salvar**.
+3. Na preparação, no jogador que a IA vai controlar, escolha **IA pela chave da API** em **Quem controla**, escolha a IA em **Qual IA** e cole o deck dela. Dá para fazer IA x IA de empresas diferentes (ex.: Claude x Gemini).
 4. Toque em **Começar partida**. A IA decide se mantém a mão e, quando a vez for dela, joga o turno inteiro sozinha.
 
 Durante a partida, o painel da IA fica entre as duas mesas:
@@ -55,7 +68,7 @@ Durante a partida, o painel da IA fica entre as duas mesas:
 
 ### Custo
 
-O uso é cobrado na sua conta da API da Anthropic, por tokens. Cada vez da IA faz várias chamadas, cada uma com a mesa inteira. O painel mostra quantos tokens já foram gastos na sessão. Para gastar menos, escolha o Sonnet ou o Haiku e o modo **Rápido** em **Capricho da jogada**.
+O uso é cobrado na sua conta da API (Anthropic, Google, OpenAI ou o serviço escolhido), por tokens. Cada vez da IA faz várias chamadas, cada uma com a mesa inteira. O painel mostra quantos tokens já foram gastos na sessão. Para gastar menos, escolha o Sonnet ou o Haiku e o modo **Rápido** em **Capricho da jogada**.
 
 ### Onde fica a chave
 

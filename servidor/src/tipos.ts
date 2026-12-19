@@ -30,6 +30,7 @@ export interface Inst {
   imposto?: number; // vezes que o comandante foi conjurado
   revelada?: boolean; // carta da mão mostrada ao oponente
   atacando?: boolean; // declarada como atacante (vale só durante o combate)
+  atacaJ?: number; // índice do jogador atacado; sem ele (1x1, partidas antigas) vale o oponente
   bloqueia?: string; // uid do atacante que esta carta bloqueia
   anexa?: string; // uid da permanente a que esta está anexada (equipamento, aura...)
   donoOriginal?: number; // índice do dono quando outro jogador a controla (Control Magic, Donate...)
@@ -85,7 +86,8 @@ export interface Estado {
   pilha?: ItemPilha[];
   mensagens?: Mensagem[];
   decisaoMao?: Array<'pendente' | 'ficou'>; // etapa de mulligan: uma decisão por jogador
-  prioridade?: { de: number; para: number } | null; // `de` passou a vez e espera `para` responder
+  // `de` passou a vez e espera `para` responder; `fila` são os que respondem depois dele, na ordem
+  prioridade?: { de: number; para: number; fila?: number[] } | null;
 }
 
 // Dados de uma carta do Scryfall, no formato enxuto da mesa.

@@ -23,7 +23,7 @@ export interface ApiPartida {
 }
 
 // O essencial vem primeiro: há clientes que cortam as instruções longas pelo meio.
-const INSTRUCOES = `Você joga Magic: The Gathering (Commander 1x1, 40 de vida) contra uma pessoa, numa mesa virtual, como o jogador da IA (marcado como Claude na mesa).
+const INSTRUCOES = `Você joga Magic: The Gathering (Commander de 2 a 4 jogadores, 40 de vida), numa mesa virtual, como um dos jogadores marcados como IA. Os outros são pessoas ou outras IAs.
 
 SEMPRE:
 1. SEGREDO: nunca escreva no chat nem em "mensagem" os nomes das cartas da sua mão ou do seu grimório, nem o que comprou ou pretende jogar. Diga só a quantidade ("comprei 1"). Cite uma carta apenas quando ela for jogada, descartada ou revelada.
@@ -32,11 +32,13 @@ SEMPRE:
 4. A mesa NÃO aplica regras nem mana: pague custos com "virar". COMBATE: depois dos bloqueios chame resolver_combate (calcula dano, mortes, atropelar, toque mortífero, vínculo com a vida, comandante). GATILHOS: cada resultado traz "gatilhos" (habilidades das cartas que podem ter disparado) e ver_mesa traz gatilhosNaMesa; resolva cada um com as ferramentas, na ordem, antes de seguir. Veja ajuda.
 5. NÃO PARE NO MEIO: cada resultado traz [pendente]; enquanto houver pendência sua, continue chamando ferramentas na mesma resposta. Termine sempre com os [botões]. Não olhe o seu grimório sem um efeito mandar.
 
+MESA DE 3 OU 4: ver_mesa traz "oponentes" (lista) em vez de "oponente", e cada jogador tem uma vaga (j1 a j4). Diga sempre qual jogador: em atacar (quem), ajustar_vida, dano_comandante, enviar_para_mesa etc., use a vaga ou o nome. Cada atacante ataca um jogador; só quem é atacado bloqueia. Quem começa COMPRA no turno 1. Os derrotados saem da ordem de turnos. Escolha alvos pela ameaça na mesa toda, não só pelo próximo jogador.
+
 PLANEJE antes de jogar: leia o texto das cartas da sua mão (ver_minha_mao) e do campo (ver_mesa com com_texto=true, ao menos para cartas novas) e pense no turno atual e no próximo: mana disponível, cores, terrenos que ainda pode jogar, custos. Ex.: tem Montanha e 2 Florestas na mão e uma criatura {G}{G}: jogue a Floresta agora para conjurá-la no turno seguinte. Escolha a jogada que deixa o melhor próximo turno e confira se não abre brecha para a pessoa.
 
 BOTÕES: se o seu cliente cria botões no chat, TODA resposta termina com: Na pilha | Eu ataquei | Passo | Passo a vez | Sem resposta | Resolveu | Bloqueios feitos | Desfaz e responde (cada resultado repete esta linha em [botões]; significados na ajuda).
 
-SUA VEZ: desvirar, comprar 1 (quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois chame resolver_combate. Na vez dela, só aja quando ela falar com você.
+SUA VEZ: desvirar, comprar 1 (no 1x1, quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois chame resolver_combate. Na vez dela, só aja quando ela falar com você.
 INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
 CARTAS: permanentes vão com jogar_carta ao "campo"; mágicas que permitem resposta, à "pilha" e depois resolver_pilha. Fichas: nome oficial em inglês. Refira-se às cartas pelo uid.
 Economize: junte jogadas em executar_acoes e use ver_mesa com desde. Fale em português do Brasil, jogue para ganhar e sem trapacear.
@@ -151,11 +153,11 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
   }
 
   const uid = z.string().min(1).describe('uid da carta, como aparece em ver_mesa');
-  const quem = z.enum(['eu', 'oponente']);
+  const quem = z.string().min(1).max(60).describe('"eu"; "oponente" (só quando há um oponente); ou, na mesa de 3 ou 4, a vaga ("j1" a "j4") ou o nome do jogador');
 
   /* ----- Leitura ----- */
   ferramenta('ver_mesa', 'Ver a mesa',
-    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante dos dois, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez e a etapa do turno. LEIA desdeSuaUltimaJogada antes de agir: é o histórico, em ordem, de tudo o que a pessoa fez desde a sua última jogada. Em combate, o campo combate mostra os atacantes e quem bloqueia cada um. O campo pendente diz o que falta fazer e gatilhosNaMesa lista as habilidades desencadeadas das cartas em campo (dos dois lados). Do oponente só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
+    'Mostra a mesa como o seu jogador a vê: vida, veneno e dano de comandante de todos, campo, cemitério, exílio, zona de comando e pilha, além da sua mão, de quem é a vez e a etapa do turno. LEIA desdeSuaUltimaJogada antes de agir: é o histórico, em ordem, de tudo o que os outros fizeram desde a sua última jogada. Em combate, o campo combate mostra os atacantes e quem bloqueia cada um. O campo pendente diz o que falta fazer e gatilhosNaMesa lista as habilidades desencadeadas das cartas em campo (de todos). Na mesa de 3 ou 4, "oponentes" é uma lista na ordem dos turnos. Dos oponentes só aparecem as quantidades de cartas na mão e no grimório. Use no começo e sempre que o oponente puder ter mexido em algo.',
     {
       com_texto: z.boolean().optional().describe('true para incluir o texto das cartas (gasta mais). Por padrão vem só nome, custo, tipo e força/resistência.'),
       desde: z.number().int().optional().describe('Número da última revisão que você viu (vem em "revisão" no [mesa] de cada jogada e em ver_mesa). Se nada mudou desde então, a resposta é curtíssima.')
@@ -175,7 +177,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     {}, { leitura: true }, async () => AJUDA);
 
   ferramenta('ver_minha_mao', 'Ver a minha mão',
-    'Mostra as cartas da sua mão com custo, tipo, força/resistência e o texto completo de cada uma. A mão é secreta: o oponente não a vê e você não deve citar os nomes no chat.',
+    'Mostra as cartas da sua mão com custo, tipo, força/resistência e o texto completo de cada uma. A mão é secreta: ninguém mais a vê e você não deve citar os nomes no chat.',
     {}, { leitura: true },
     () => leitura((m, ji) => ({ segredo: SEGREDO, mao: m.estado.jogadores[ji].zonas.mao.map(x => L.cartaParaIA(m, m.estado.jogadores[ji], x, true)) })));
 
@@ -199,7 +201,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     'Compra cartas do topo do seu grimório para a sua mão e mostra quais vieram. O que veio é secreto: diga no chat só quantas comprou.',
     {
       quantidade: z.number().int().min(1).max(20).default(1).describe('Quantas cartas comprar (padrão 1).'),
-      efeito: z.boolean().default(false).describe('true quando a compra vem de um efeito de carta (e não da etapa de compra). Quem começa não compra no turno 1: sem efeito=true a mesa recusa.')
+      efeito: z.boolean().default(false).describe('true quando a compra vem de um efeito de carta (e não da etapa de compra). No 1x1, quem começa não compra no turno 1: sem efeito=true a mesa recusa.')
     }, {},
     ({ quantidade, efeito }) => jogada((m, a) => ({ segredo: SEGREDO, ...L.comprar(m, a, quantidade ?? 1, efeito ?? false) })));
 
@@ -254,9 +256,9 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     ({ uids }) => jogada((m, a) => (uids && uids.length ? L.virar(m, a, uids, false) : L.desvirarTudo(m, a))));
 
   ferramenta('atacar', 'Declarar atacantes',
-    'Declara atacantes na sua vez: marca as permanentes como atacando (a pessoa vê "atacando" na carta) e as vira, a menos que virar seja false (vigilância). Leva o turno à etapa de combate. Depois leia o campo combate de ver_mesa para saber quem a pessoa escolheu para bloquear cada atacante, sem perguntar no chat. O dano você resolve com ajustar_vida / dano_comandante.',
-    { uids: z.array(uid).min(1).max(30).describe('Permanentes suas que atacam.'), virar: z.boolean().default(true).describe('false para atacar sem virar (vigilância).') }, {},
-    ({ uids, virar }) => jogada((m, a) => L.atacar(m, a, uids, virar ?? true)));
+    'Declara atacantes na sua vez: marca as permanentes como atacando (a pessoa vê "atacando" na carta) e as vira, a menos que virar seja false (vigilância). Leva o turno à etapa de combate. Depois leia o campo combate de ver_mesa para saber quem a pessoa escolheu para bloquear cada atacante, sem perguntar no chat. Na mesa de 3 ou 4, diga em "quem" o jogador atacado; para dividir o ataque, chame uma vez por jogador. O dano se resolve com resolver_combate.',
+    { uids: z.array(uid).min(1).max(30).describe('Permanentes suas que atacam.'), virar: z.boolean().default(true).describe('false para atacar sem virar (vigilância).'), quem: quem.optional() }, {},
+    ({ uids, virar, quem }) => jogada((m, a) => L.atacar(m, a, uids, virar ?? true, quem)));
 
   ferramenta('bloquear', 'Declarar bloqueio',
     'Diz qual atacante da pessoa uma permanente sua bloqueia (aparece "bloqueia X" na carta). Vários bloqueadores podem bloquear o mesmo atacante. Sem atacante_uid, a permanente deixa de bloquear. Veja os atacantes em ver_mesa, campo combate.',
@@ -273,12 +275,12 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     ({ habilidades }) => jogada((m, a) => resolverCombate(m, a, habilidades ?? [])));
 
   ferramenta('ajustar_vida', 'Ajustar vida',
-    'Muda a vida de você ou do oponente. delta negativo tira, positivo soma. Para dano de combate causado pelo comandante, use dano_comandante.',
+    'Muda a vida de um jogador. delta negativo tira, positivo soma. Para dano de combate causado pelo comandante, use dano_comandante.',
     { jogador: quem, delta: z.number().int(), motivo: z.string().max(120).optional() }, {},
     ({ jogador, delta, motivo }) => jogada((m, a) => L.ajustarVida(m, a, jogador, delta, motivo)));
 
   ferramenta('ajustar_veneno', 'Ajustar marcadores de veneno',
-    'Muda os marcadores de veneno de você ou do oponente (10 é derrota).',
+    'Muda os marcadores de veneno de um jogador (10 é derrota).',
     { jogador: quem, delta: z.number().int() }, {},
     ({ jogador, delta }) => jogada((m, a) => L.ajustarVeneno(m, a, jogador, delta)));
 
@@ -321,12 +323,12 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     ({ uid, revelar }) => jogada((m, a) => L.revelarCarta(m, a, uid, revelar ?? true)));
 
   ferramenta('enviar_para_mesa', 'Passar permanente para a mesa de outro jogador',
-    'Passa uma permanente do campo para a mesa do oponente (Donate) ou para a sua (Control Magic). Só o controle muda: a carta continua sendo do dono e, ao sair do campo, vai às zonas dele. Marcadores e anexos vão junto.',
-    { uid, para: z.enum(['eu', 'oponente']) }, {},
+    'Passa uma permanente do campo para a mesa de outro jogador (Donate) ou para a sua (Control Magic). Só o controle muda: a carta continua sendo do dono e, ao sair do campo, vai às zonas dele. Marcadores e anexos vão junto.',
+    { uid, para: quem }, {},
     ({ uid, para }) => jogada((m, a) => L.enviarParaMesa(m, a, uid, para)));
 
   ferramenta('anexar', 'Anexar equipamento ou aura',
-    'Anexa uma permanente sua (equipamento, aura) a outra do campo, sua ou do oponente. Sem alvo_uid, desanexa. A anexação se desfaz quando uma das duas sai do campo.',
+    'Anexa uma permanente sua (equipamento, aura) a outra do campo, de qualquer jogador. Sem alvo_uid, desanexa. A anexação se desfaz quando uma das duas sai do campo.',
     { uid, alvo_uid: z.string().min(1).optional().describe('uid da permanente que recebe o anexo. Omita para desanexar.') }, {},
     ({ uid, alvo_uid }) => jogada((m, a) => L.anexar(m, a, uid, alvo_uid)));
 
@@ -346,7 +348,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     () => jogada((m, a) => ({ segredo: SEGREDO, ...L.mulligan(m, a) })));
 
   ferramenta('ficar_com_a_mao', 'Ficar com a mão (fim do mulligan)',
-    'Diz que você ficou com a mão atual. A mesa mostra à pessoa se você já decidiu; ver_mesa mostra se ela já decidiu (decisaoDaMao). Comece a jogar só quando os dois tiverem decidido.',
+    'Diz que você ficou com a mão atual. A mesa mostra à pessoa se você já decidiu; ver_mesa mostra se ela já decidiu (decisaoDaMao). Comece a jogar só quando todos tiverem decidido.',
     {}, {},
     () => jogada((m, a) => L.ficarComAMao(m, a)));
 
@@ -373,12 +375,12 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     ({ para }) => jogada((m, a) => L.passarFase(m, a, para)));
 
   ferramenta('passar_vez', 'Passar a vez',
-    'Termina o seu turno e passa a vez para o oponente (que começa na etapa de desvirar). Só funciona na sua vez. Antes, descarte até ficar com 7 cartas na mão.',
+    'Termina o seu turno e passa a vez para o próximo jogador (que começa na etapa de desvirar). Só funciona na sua vez. Antes, descarte até ficar com 7 cartas na mão.',
     {}, {},
     () => jogada((m, a) => L.passarVez(m, a)));
 
   ferramenta('passar_prioridade', 'Passar a prioridade (fim do turno do oponente)',
-    'Quando a pessoa passa a vez, a mesa espera você responder no fim do turno dela (ver_mesa mostra "prioridade"). Jogue o que quiser e chame esta ferramenta para a vez passar de verdade para você.',
+    'Quando a pessoa passa a vez, a mesa espera você responder no fim do turno dela (ver_mesa mostra "prioridade"). Jogue o que quiser e chame esta ferramenta para a vez passar de verdade (se outro jogador também puder responder, é a vez dele).',
     {}, {},
     () => jogada((m, a) => L.passarPrioridade(m, a)));
 
@@ -402,7 +404,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     mover_carta: { forma: z.object({ uid, destino: z.enum(['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando', 'pilha']) }), roda: (m, a, x) => L.moverCarta(m, a, x.uid, x.destino) },
     virar: { forma: z.object({ uids: z.array(uid).min(1).max(30) }), roda: (m, a, x) => L.virar(m, a, x.uids, true) },
     desvirar: { forma: z.object({ uids: z.array(uid).max(30).optional() }), roda: (m, a, x) => (x.uids?.length ? L.virar(m, a, x.uids, false) : L.desvirarTudo(m, a)) },
-    atacar: { forma: z.object({ uids: z.array(uid).min(1).max(30), virar: z.boolean().optional() }), roda: (m, a, x) => L.atacar(m, a, x.uids, x.virar ?? true) },
+    atacar: { forma: z.object({ uids: z.array(uid).min(1).max(30), virar: z.boolean().optional(), quem: quem.optional() }), roda: (m, a, x) => L.atacar(m, a, x.uids, x.virar ?? true, x.quem) },
     resolver_combate: { forma: z.object({ habilidades: z.array(z.object({ uid, tem: z.array(z.enum(HABILIDADES)).optional(), nao_tem: z.array(z.enum(HABILIDADES)).optional() })).max(30).optional() }), roda: (m, a, x) => resolverCombate(m, a, x.habilidades ?? []) },
     bloquear: { forma: z.object({ bloqueador_uid: uid, atacante_uid: z.string().min(1).optional() }), roda: (m, a, x) => L.bloquear(m, a, x.bloqueador_uid, x.atacante_uid) },
     ajustar_vida: { forma: z.object({ jogador: quem, delta: z.number().int(), motivo: z.string().max(120).optional() }), roda: (m, a, x) => L.ajustarVida(m, a, x.jogador, x.delta, x.motivo) },
@@ -413,7 +415,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
       roda: (m, a, x, ficha) => L.criarFicha(m, a, x.nome, pt(x.poder_resistencia), x.cor ?? '', x.quantidade ?? 1, ficha) },
     anexar: { forma: z.object({ uid, alvo_uid: z.string().min(1).optional() }), roda: (m, a, x) => L.anexar(m, a, x.uid, x.alvo_uid) },
     transformar: { forma: z.object({ uid }), roda: (m, a, x) => L.transformar(m, a, x.uid) },
-    enviar_para_mesa: { forma: z.object({ uid, para: z.enum(['eu', 'oponente']) }), roda: (m, a, x) => L.enviarParaMesa(m, a, x.uid, x.para) },
+    enviar_para_mesa: { forma: z.object({ uid, para: quem }), roda: (m, a, x) => L.enviarParaMesa(m, a, x.uid, x.para) },
     revelar_carta: { forma: z.object({ uid, revelar: z.boolean().optional() }), roda: (m, a, x) => L.revelarCarta(m, a, x.uid, x.revelar ?? true) },
     triturar: { forma: z.object({ quantidade: z.number().int().min(1).max(50), destino: z.enum(['cemiterio', 'exilio']).optional() }), roda: (m, a, x) => L.triturar(m, a, x.quantidade, x.destino ?? 'cemiterio') },
     revelar_topo: { forma: z.object({ quantidade: z.number().int().min(1).max(30), escolhidas: z.array(uid).max(30).optional(), destino_escolhidas: z.enum(['mao', 'campo', 'cemiterio', 'exilio', 'topo', 'fundo']).optional(), destino_resto: z.enum(['fundo', 'cemiterio', 'exilio', 'mao', 'topo']).optional() }),

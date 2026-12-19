@@ -100,7 +100,7 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `executar_acoes` | Várias jogadas numa chamada só (`{"ferramenta": "virar", "uids": [...]}`, ...), tudo ou nada. Poupa requisições do Claude. |
 | `revelar_ate` | "Revele até achar X" (Jhoira, Nissa, Jace −3...): revela o grimório de cima para baixo até achar `quantidade` cartas do `tipo` (`Creature`, `Land`, `nonland`...), sem passar pela mão. `destino_achadas` e `destino_resto` já levam as cartas aonde o efeito manda. |
 | `revelar_carta` | Mostra ao oponente uma carta da sua mão (`revelar: false` esconde). `ver_mesa` mostra `maoRevelada` do oponente. |
-| `enviar_para_mesa` | Passa uma permanente do campo para a mesa do oponente (`para: "oponente"`) ou para a sua (`"eu"`), com marcadores e anexos. |
+| `enviar_para_mesa` | Passa uma permanente do campo para a mesa do oponente (`para: "oponente"`, ou a vaga na mesa de 3 ou 4) ou para a sua (`"eu"`), com marcadores e anexos. |
 | `anexar` | Anexa um equipamento ou aura seu a outra permanente do campo (sem `alvo_uid`, desanexa). `ver_mesa` mostra `anexadaA` e `anexos`. |
 | `transformar`, `embaralhar` | Cartas e fichas de duas faces (Incubator // Phyrexian) e embaralhar. |
 | `mulligan`, `ficar_com_a_mao` | Etapa de mulligan: o primeiro é grátis, os seguintes mandam cartas ao fundo; `ver_mesa` mostra se a pessoa já decidiu (`decisaoDaMao`). |
@@ -109,6 +109,8 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `anotar`, `definir_pt` | Nota em destaque na carta (escolhas feitas ao entrar) e P/R manual (base e modificador, somados aos marcadores +1/+1). |
 | `passar_fase`, `passar_vez` | Etapa do turno (informativa) e passar a vez. `turno` conta o turno de cada jogador (T1, T2, T3...) e a vez nova começa em "desvirar". |
 | `passar_prioridade` | Quando a pessoa passa a vez, a mesa espera o Claude responder no fim do turno; esta ferramenta conclui a troca. |
+
+**Mesa de 3 ou 4 jogadores.** `ver_mesa` traz `oponentes` (lista, na ordem dos turnos) no lugar de `oponente`, cada um com a `vaga` (`j1` a `j4`). Onde a ferramenta pede `quem` ou `para`, vale `"eu"`, a vaga ou o nome; `"oponente"` só é aceito quando resta um. `atacar` recebe `quem` (chame de novo para dividir o ataque), só o jogador atacado pode `bloquear`, e `resolver_combate` devolve `danoAosJogadores`. No fim do turno de uma pessoa, `prioridade.fila` guarda quem ainda pode responder.
 
 `enviar_para_mesa` muda só o **controlador**: a carta guarda o dono (`donoOriginal`) e, ao sair do campo, vai às zonas dele. O comandante do oponente pode voltar do cemitério/exílio à zona de comando com `mover_carta`. `jogar_carta` aceita `entra_virada`.
 | `mensagem` | Texto curto no painel da mesa. |
@@ -160,7 +162,7 @@ As versões de `vitest` e do pacote de testes da Cloudflare estão fixadas de pr
 | `GET /api/<segredo>/eventos` | Eventos SSE (`event: estado`, dados `{ "revisao", "autor" }`) a cada nova revisão. |
 | `DELETE /api/<segredo>` | Apaga a partida. |
 | `POST /mcp/<segredo>` | Conector MCP (Streamable HTTP, sem sessão, respostas em JSON). |
-| `POST /mcp/<segredo>/j1` … `/j4` | O mesmo conector, preso a uma vaga: para IA x IA, cada IA usa o endereço do seu jogador (marcado "IA pelo conector" na mesa). |
+| `POST /mcp/<segredo>/j1` … `/j4` | O mesmo conector, preso a uma vaga: com mais de uma IA pelo conector, cada IA usa o endereço do seu jogador (marcado "IA pelo conector" na mesa). |
 
 O estado tem o mesmo formato JSON que a mesa guarda no `localStorage`. Os campos novos (`etapa`, `pilha`, `mensagens`) são opcionais.
 

@@ -3,7 +3,7 @@
 // Usa o P/R que a mesa mostra (com marcadores +1/+1 e definir_pt), então efeitos contínuos que
 // a mesa não conhece (Bello, anthem...) precisam estar em definir_pt ANTES de resolver.
 
-import { ErroJogo, achar, combate, derrotado, limparCombate, moverInterno, nomeDe, oponenteDe, parPR, ptEfetivo, registrar } from './logica';
+import { ErroJogo, achar, combate, defensorDe, derrotado, limparCombate, mesaGrande, moverInterno, nomeDe, parPR, ptEfetivo, registrar } from './logica';
 import { gatilhosDosEventos, textoDe, type Evento } from './gatilhos';
 import type { Ator, Inst, Mesa } from './tipos';
 
@@ -42,6 +42,7 @@ interface Comb {
   p: number; t: number; dano: number; vivo: boolean; letal: boolean; // letal: recebeu dano de toque mortífero
   hab: Set<Habilidade>;
   bloqueadores: Comb[]; // do atacante
+  di: number; // do atacante: índice do jogador que ele ataca
   bloqueia?: Comb; // do bloqueador
   bloqueado: boolean; // o atacante foi bloqueado (continua bloqueado se o bloqueador morrer)
   aoJogador: number; // dano de combate causado ao jogador
@@ -51,7 +52,6 @@ export function resolverCombate(m: Mesa, ator: Ator, ajustes: AjusteHabilidades[
   const { estado } = m;
   if (estado.fase !== 'jogo') throw new ErroJogo('A partida ainda não começou.');
   const ji = estado.vez, ativo = estado.jogadores[ji];
-  const di = oponenteDe(estado, ji), def = estado.jogadores[di];
   const lista = combate(m);
   if (!lista.length) throw new ErroJogo('Não há atacantes declarados. Quem ataca declara com atacar (você) ou "Virar atacando" (a pessoa); depois os bloqueios, e só então resolver_combate.');
 
@@ -66,7 +66,7 @@ export function resolverCombate(m: Mesa, ator: Ator, ajustes: AjusteHabilidades[
     const aj = ajuste.get(inst.uid);
     aj?.tem?.forEach(h => hab.add(h));
     aj?.nao_tem?.forEach(h => hab.delete(h));
-    return { inst, ji: idx, nome, atacante, p: Math.max(0, pr[0]), t: pr[1], dano: 0, vivo: true, letal: false, hab, bloqueadores: [], bloqueado: false, aoJogador: 0 };
+    return { inst, ji: idx, nome, atacante, p: Math.max(0, pr[0]), t: pr[1], dano: 0, vivo: true, letal: false, hab, bloqueadores: [], di: defensorDe(estado, inst), bloqueado: false, aoJogador: 0 };
   };
 
   const atacantes = ativo.zonas.campo.filter(x => x.atacando).map(x => monta(x, ji, true));
@@ -81,7 +81,8 @@ export function resolverCombate(m: Mesa, ator: Ator, ajustes: AjusteHabilidades[
   }
   const combatentes = [...atacantes, ...bloqueadores];
 
-  const vidaAntes = [estado.jogadores[ji].vida, estado.jogadores[di].vida];
+  const vidaAntes = estado.jogadores.map(j => j.vida);
+  const defensores = [...new Set(atacantes.map(a => a.di))]; // quem foi atacado
   const linhas: string[] = [];
   const eventos: Evento[] = [];
   const ganhos = new Map<number, number>(); // vida ganha por vínculo com a vida, por jogador
@@ -107,6 +108,7 @@ export function resolverCombate(m: Mesa, ator: Ator, ajustes: AjusteHabilidades[
       }
     }
     for (const d of dados) {
+      const di = d.de.di, def = estado.jogadores[di];
       if (d.para === 'jogador') {
         d.de.aoJogador += d.q;
         def.vida -= d.q;
@@ -155,19 +157,20 @@ export function resolverCombate(m: Mesa, ator: Ator, ajustes: AjusteHabilidades[
     const bl = a.bloqueadores.map(b => `${b.nome} ${b.p}/${b.t}${b.hab.size ? ' [' + [...b.hab].map(h => ROTULO[h]).join(', ') + ']' : ''}`);
     linhas.push(`${a.nome} ${a.p}/${a.t}${habs.length ? ' [' + habs.join(', ') + ']' : ''}: ` +
       (a.bloqueado ? `bloqueado por ${bl.join(' + ')}` : 'sem bloqueio') +
-      (a.aoJogador ? ` → ${a.aoJogador} de dano em ${def.nome}` : '') + (a.vivo ? '' : ' → morreu'));
+      (a.aoJogador ? ` → ${a.aoJogador} de dano em ${estado.jogadores[a.di].nome}` : '') + (a.vivo ? '' : ' → morreu'));
   }
-  const danoJog = atacantes.reduce((s, a) => s + a.aoJogador, 0);
+  const danos = defensores.map(i => ({ jogador: estado.jogadores[i].nome, dano: atacantes.filter(a => a.di === i).reduce((s, a) => s + a.aoJogador, 0), vidaAntes: vidaAntes[i], vidaDepois: estado.jogadores[i].vida }));
   const sobraTxt = sobreviventes.map(c => `${c.nome} (${c.dano} de dano marcado até o fim do turno; a mesa não guarda, lembre ao dar mais dano)`);
   limparCombate(estado);
-  registrar(estado, ator.autor, `combate resolvido: ${linhas.join(' | ')}${saiu.length ? ` | mortes: ${mortos.map(c => c.nome).join(', ')}` : ''} | vida ${ativo.nome} ${ativo.vida} / ${def.nome} ${def.vida}`);
+  registrar(estado, ator.autor, `combate resolvido: ${linhas.join(' | ')}${saiu.length ? ` | mortes: ${mortos.map(c => c.nome).join(', ')}` : ''} | vida ${[ji, ...defensores].map(i => `${estado.jogadores[i].nome} ${estado.jogadores[i].vida}`).join(' / ')}`);
 
   const gatilhos = gatilhosDosEventos(m, eventos);
-  const derrotados = [ativo, def].map(j => ({ j, motivo: derrotado(j) })).filter(x => x.motivo).map(x => `${x.j.nome} está derrotado (${x.motivo})`);
+  const derrotados = [ji, ...defensores].map(i => estado.jogadores[i]).map(j => ({ j, motivo: derrotado(j) })).filter(x => x.motivo).map(x => `${x.j.nome} está derrotado (${x.motivo})`);
   return {
     combate: linhas,
-    danoAoJogador: { jogador: def.nome, dano: danoJog, vidaAntes: vidaAntes[1], vidaDepois: def.vida },
-    ...(ativo.vida !== vidaAntes[0] ? { vidaDoAtacanteMudou: { jogador: ativo.nome, antes: vidaAntes[0], depois: ativo.vida, motivo: 'vínculo com a vida' } } : {}),
+    danoAoJogador: mesaGrande(estado) ? undefined : danos[0],
+    danoAosJogadores: mesaGrande(estado) ? danos : undefined,
+    ...(ativo.vida !== vidaAntes[ji] ? { vidaDoAtacanteMudou: { jogador: ativo.nome, antes: vidaAntes[ji], depois: ativo.vida, motivo: 'vínculo com a vida' } } : {}),
     mortes: mortos.map(c => c.nome),
     ...(sobraTxt.length ? { sobreviventesComDano: sobraTxt } : {}),
     ...(aviso.length ? { avisos: aviso } : {}),

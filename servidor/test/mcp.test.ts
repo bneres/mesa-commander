@@ -20,7 +20,7 @@ describe('protocolo MCP', () => {
   it('apresenta o servidor, as instrucoes em portugues e todas as ferramentas pedidas', async () => {
     const { cliente } = await novaPartida('protocolo');
     expect(cliente.getServerVersion()?.name).toBe('mesa-commander');
-    expect(cliente.getInstructions()).toContain('Commander 1x1');
+    expect(cliente.getInstructions()).toContain('Commander de 2 a 4 jogadores');
     const { tools } = await cliente.listTools();
     const lista = tools.map(t => t.name);
     for (const esperada of ['ver_mesa', 'ver_minha_mao', 'comprar', 'jogar_carta', 'mover_carta', 'virar', 'desvirar', 'ajustar_vida',

@@ -84,7 +84,7 @@ describe('resolver_combate', () => {
     const dina = c('c-dina', { atacando: true, ptMod: '+2/+2' }); // comandante da IA: 1/3 +2/+2 = 3/5
     m.estado.jogadores[1].zonas.campo.push(dina);
     const r = resolverCombate(m, at(m), [{ uid: dina.uid, tem: ['vinculo_com_a_vida'] }]);
-    expect(r.danoAoJogador.dano).toBe(3);
+    expect(r.danoAoJogador!.dano).toBe(3);
     expect(m.estado.jogadores[0].vida).toBe(37);
     expect(Object.values(m.estado.jogadores[0].danoCmd)).toEqual([3]);
     expect(m.estado.jogadores[1].vida).toBe(43);

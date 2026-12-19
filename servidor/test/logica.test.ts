@@ -71,8 +71,8 @@ describe('o que o Claude enxerga', () => {
     bielan().maoOculta = true; bielan().maoQtd = 7;
     bielan().zonas.grimorio = [...bielan().zonas.grimorio, ...bielan().zonas.mao]; bielan().zonas.mao = [];
     const v = L.visaoParaIA(m, 1);
-    expect(v.oponente.cartasNaMao).toBe(7);
-    expect(v.oponente.cartasNoGrimorio).toBe(0);
+    expect(v.oponente!.cartasNaMao).toBe(7);
+    expect(v.oponente!.cartasNoGrimorio).toBe(0);
   });
   it('texto das cartas so vem quando pedido', () => {
     expect(JSON.stringify(L.visaoParaIA(m, 1, false))).not.toContain('Texto de');
@@ -325,9 +325,9 @@ describe('revelar da mao e passar permanente para outra mesa', () => {
     const op = bielan();
     op.zonas.mao[0].revelada = true;
     const v = L.visaoParaIA(m, 1) as any;
-    expect(v.oponente.maoRevelada).toHaveLength(1);
-    expect(v.oponente.maoRevelada[0].uid).toBe(op.zonas.mao[0].uid);
-    expect(v.oponente.cartasNaMao).toBe(3); // a quantidade continua aparecendo
+    expect(v.oponente!.maoRevelada).toHaveLength(1);
+    expect(v.oponente!.maoRevelada[0].uid).toBe(op.zonas.mao[0].uid);
+    expect(v.oponente!.cartasNaMao).toBe(3); // a quantidade continua aparecendo
     L.moverInterno(m, L.achar(m.estado, op.zonas.mao[0].uid)!, 'campo');
     expect(op.zonas.campo[0].revelada).toBeUndefined();
   });
