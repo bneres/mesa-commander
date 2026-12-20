@@ -59,7 +59,7 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 3. Na preparação, no jogador que a IA vai controlar, escolha **IA pela chave da API** em **Quem controla**, escolha a IA em **Qual IA** e cole o deck dela. Dá para fazer IA x IA de empresas diferentes (ex.: Claude x Gemini).
 4. Toque em **Começar partida**. A IA decide se mantém a mão e, quando a vez for dela, joga o turno inteiro sozinha.
 
-Durante a partida, o painel da IA fica entre as duas mesas:
+Durante a partida, o **Chat da mesa** reúne as mensagens de todas as IAs, em ordem, com os controles de cada uma embaixo (no 1x1, fica entre as duas mesas):
 
 - Ela explica cada jogada em uma frase, e as ações aparecem na mesa na hora (todas podem ser desfeitas com **Desfazer**).
 - Quando precisa de você (bloqueios, escolhas suas), ela pergunta no painel e espera a sua resposta.

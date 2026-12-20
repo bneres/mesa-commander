@@ -160,6 +160,8 @@ body.arrastando,body.arrastando *{cursor:grabbing!important}
 .painel-ia .cab{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .painel-ia .cab b{font:600 20px/1.1 "Barlow Condensed"}
 .painel-ia .cab .sutil{margin-right:auto}
+.ctl-ia{display:grid;gap:8px;border-top:1px solid var(--linha);padding-top:10px}
+.ctl-ia p{margin:0}
 .feed-det summary{cursor:pointer;font-size:13px;color:var(--suave,#9db3aa);padding:2px 0}
 .feed-det[open] summary{margin-bottom:6px}
 .feed{display:grid;gap:6px;max-height:260px;overflow:auto;font-size:14px;align-content:start}
@@ -222,7 +224,6 @@ code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
 .jog.compacto .verso{font-size:18px}
 .jog.compacto .mais[open] .linhas{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 14px;margin:6px 0}
 .mais summary{cursor:pointer;font-size:13px;color:var(--ink2);padding:2px 0}
-.paineis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px;align-items:start}
 .faixa.alerta{border-color:var(--perigo)}
 .mao-fixa{position:sticky;bottom:0;z-index:15;background:var(--painel);border:1px solid var(--linha);border-radius:14px 14px 0 0;padding:8px 10px;display:grid;gap:6px;box-shadow:0 -8px 20px #0007}
 .mao-fixa.ativo{border-color:var(--ouro)}
@@ -837,10 +838,12 @@ function render() {
       (estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : '') +
       (ia.rodando ? ` · ${esc(J(ia.ji)?.nome || 'IA')} ${ia.pergunta ? 'espera sua resposta' : 'está pensando…'}` : '');
     const mx = $('.mao-fixa .cartas')?.scrollLeft || 0;
+    // quem rolou o chat para ler mensagens antigas fica onde estava; senão, vai para a mais nova
+    const chat = $('.painel-ia .feed'), lendo = chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight > 30 ? chat.scrollTop : null;
     renderMesa();
     if (mx && $('.mao-fixa .cartas')) $('.mao-fixa .cartas').scrollLeft = mx;
     completarFichas(); completarLealdade();
-    document.querySelectorAll('.painel-ia .feed').forEach(f => { f.scrollTop = f.scrollHeight; });
+    { const f = $('.painel-ia .feed'); if (f) f.scrollTop = lendo ?? f.scrollHeight; }
   }
 }
 
@@ -1140,11 +1143,10 @@ function renderMesaGrande() {
   const mesas = ui.layout === 'grade'
     ? `<div class="grade-mesas">${ordem.map(i => `<div class="cel">${htmlJogador(i, { mesa: true, compacto: true })}</div>`).join('')}</div>`
     : `<div class="foco-mesas"><div class="cel">${htmlJogador(focoAtual(), { mesa: true, compacto: telaEstreita.matches })}</div><nav class="lado" aria-label="Mesas dos jogadores">${estado.jogadores.map((_, i) => htmlMini(i)).join('')}</nav></div>`;
-  // a IA que espera uma resposta sobe para o topo: com a mesa grande, o painel dela ficaria fora da tela
-  const perg = ia.pergunta ? ia.ji : -1;
-  const paineis = iasNaMesa().filter(i => i !== perg).map(htmlPainelIA).join('');
-  $('#app').innerHTML = `<div class="mesa-jogo grande">${htmlBarraMesa()}${htmlFaixaMulligan()}${htmlFaixaPrioridade()}${htmlFaixaCombate()}${perg >= 0 ? htmlPainelIA(perg) : ''}${htmlPilhaJogo()}
-    ${mesas}${paineis ? `<div class="paineis">${paineis}</div>` : ''}${htmlMaoFixa()}</div>`;
+  // se uma IA espera uma resposta, o painel sobe para o topo: com a mesa grande, ficaria fora da tela
+  const painel = htmlPaineisIA();
+  $('#app').innerHTML = `<div class="mesa-jogo grande">${htmlBarraMesa()}${htmlFaixaMulligan()}${htmlFaixaPrioridade()}${htmlFaixaCombate()}${ia.pergunta ? painel : ''}${htmlPilhaJogo()}
+    ${mesas}${ia.pergunta ? '' : painel}${htmlMaoFixa()}</div>`;
 }
 function renderMesa() {
   if (mesaGrande()) return renderMesaGrande();
@@ -1473,7 +1475,7 @@ function limparSegredo(t) {
 function falaIA(texto, tipo = 'fala') {
   texto = limparSegredo(texto).trim();
   if (!texto) return;
-  ia.feed.push({ tipo, texto, ji: ia.ji ?? idxIA() });
+  ia.feed.push({ tipo, texto, ji: ia.ji ?? idxIA(), em: Date.now() });
   if (ia.feed.length > 60) ia.feed.shift();
   if (tipo === 'fala' || tipo === 'pergunta') { registrar(`${J(ia.ji ?? idxIA())?.nome || 'IA'} (IA): ${texto.slice(0, 300)}`); salvar(); }
   render();
@@ -2040,23 +2042,43 @@ function pararIA() {
   falaIA('IA parada.', 'erro');
 }
 
-// Um painel para cada IA da mesa (IA x pessoa: um; IA x IA: dois)
-const htmlPaineisIA = () => iasNaMesa().map(htmlPainelIA).join('');
-function htmlPainelIA(ji) {
-  const jog = J(ji), via = viaDe(jog), sozinha = iasNaMesa().length === 1;
-  // mensagens que o Claude escreveu pelo conector (ficam no estado, então aparecem em todos os aparelhos)
-  const doConector = via === 'conector' || sozinha
-    ? (estado.mensagens || []).slice(-15).map(m => ({ tipo: 'fala', texto: `${m.hora} · ${m.autor}: ${m.texto}` })) : [];
-  const daChave = via === 'api' || sozinha ? ia.feed.filter(f => sozinha || f.ji === ji) : [];
-  const feed = [...doConector, ...daChave].slice(-30).map(f => `<div class="fala ${f.tipo}">${f.tipo === 'humano' ? 'Você: ' : ''}${esc(f.texto)}</div>`).join('')
-    || `<div class="sutil">${esc(jog.nome)} ainda não jogou nesta sessão.</div>`;
-  const minha = ia.rodando && ia.ji === ji;
+// Um chat só para a mesa toda: as mensagens do conector (ficam no estado, então aparecem em todos
+// os aparelhos) e as falas das IAs pela chave (só neste aparelho), em ordem de horário.
+function htmlChatMesa() {
+  const doConector = (estado.mensagens || []).map(m => ({ tipo: 'fala', quem: m.autor, texto: m.texto, hora: m.hora, em: +m.em || 0 }));
+  const daChave = ia.feed.map(f => ({ ...f, quem: f.tipo === 'humano' ? `Você para ${J(f.ji)?.nome || 'a IA'}` : J(f.ji)?.nome || 'IA',
+    hora: new Date(f.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }));
+  // a IA às vezes começa a mensagem com o próprio nome ("Claude: ..."), que já aparece na frente
+  const semNome = (t, quem) => t.slice(0, quem.length + 1).toLowerCase() === quem.toLowerCase() + ':' ? t.slice(quem.length + 1).trim() || t : t;
+  return [...doConector, ...daChave].sort((a, b) => a.em - b.em).slice(-40)
+    .map(f => `<div class="fala ${f.tipo}"><span class="sutil">${esc(f.hora)}</span> <b>${esc(f.quem)}:</b> ${esc(semNome(f.texto, f.quem))}</div>`).join('')
+    || '<div class="sutil">Nenhuma mensagem ainda.</div>';
+}
+// O painel das IAs: o chat da mesa e, embaixo, os controles de cada IA
+function htmlPaineisIA() {
+  const ias = iasNaMesa(); if (!ias.length) return '';
+  const con = ias.filter(ji => viaDe(J(ji)) === 'conector'), chave = ias.filter(ji => !con.includes(ji))
+    .sort((a, b) => (ia.pergunta ? (b === ia.ji) - (a === ia.ji) : 0)); // quem espera resposta vem primeiro
+  return `<section class="painel-ia" aria-label="Chat da mesa">
+    <div class="cab"><b>Chat da mesa</b><span class="sutil"></span>${chave.length ? '<button class="min" data-a="configIA">Configurar IA</button>' : ''}</div>
+    <details class="feed-det" ${ui.feedAberto ? 'open' : ''}><summary>Mensagens</summary><div class="feed" aria-live="polite">${htmlChatMesa()}</div></details>
+    ${chave.map(htmlControleIA).join('')}${con.length ? htmlControleConector(con, ias.length === 1) : ''}</section>`;
+}
+function htmlControleConector(con, sozinha) {
+  const vagas = porVaga().length > 1;
+  const nomes = con.map(ji => `<b>${esc(J(ji).nome)}</b>${vagas ? ` (endereço terminado em /j${ji + 1})` : ''}`);
+  const lista = nomes.length > 1 ? nomes.slice(0, -1).join(', ') + ' e ' + nomes.at(-1) : nomes[0];
+  const varias = con.length > 1, usarChave = sozinha ? '<button data-a="configIA">Usar chave da API</button>' : '';
+  return `<div class="ctl-ia"><p class="sutil">${sync.ativo
+      ? `${lista} ${varias ? 'jogam' : 'joga'} pelo conector (claude.ai ou ChatGPT): diga “Sua vez” na conversa ${varias ? 'de quem tem a vez' : 'em que o conector está ligado'}, ou conte o que aconteceu.`
+      : `Para ${lista} ${varias ? 'jogarem' : 'jogar'} pelo conector, ligue a partida online (botão Online no topo) e cole o endereço do conector no claude.ai ou no ChatGPT.`}</p>
+    <div class="acoes"><button ${sync.ativo ? '' : 'class="pri"'} data-a="online">${sync.ativo ? (vagas ? 'Endereços dos conectores' : 'Endereço do conector') : 'Partida online'}</button>${usarChave}</div></div>`;
+}
+// Controles de uma IA que joga pela chave da API
+function htmlControleIA(ji) {
+  const jog = J(ji), minha = ia.rodando && ia.ji === ji;
   let corpo;
-  if (via === 'conector' && sync.ativo) corpo = `<p class="sutil">${esc(jog.nome)} joga pelo conector${porVaga().length > 1 ? ` da vaga ${ji + 1} (endereço terminado em /j${ji + 1})` : ''} (claude.ai ou ChatGPT): abra a conversa em que o conector está ligado e diga “Sua vez” (ou conte o que aconteceu). As jogadas e as mensagens aparecem aqui na hora.</p>
-    <div class="acoes"><button data-a="online">Endereço do conector</button>${sozinha ? '<button data-a="configIA">Usar chave da API</button>' : ''}</div>`;
-  else if (via === 'conector') corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar pelo conector, ligue a partida online (botão Online no topo) e cole o endereço do conector no claude.ai ou no ChatGPT.</p>
-    <div class="acoes"><button class="pri" data-a="online">Partida online</button>${sozinha ? '<button data-a="configIA">Usar chave da API</button>' : ''}</div>`;
-  else if (!chaveDe(motorDe(ji))) corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar sozinha, cole a sua chave da API (${esc(MOTORES_IA.find(m => m[0] === motorDe(ji))[1])}).</p>
+  if (!chaveDe(motorDe(ji))) corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar sozinha, cole a sua chave da API (${esc(MOTORES_IA.find(m => m[0] === motorDe(ji))[1])}).</p>
     <div class="acoes"><button class="pri" data-a="configIA">Configurar a IA</button></div>`;
   else if (minha && ia.pergunta) corpo = `<div class="pergunta"><b>${esc(jog.nome)} pergunta:</b> ${esc(ia.pergunta.texto)}</div>
     <textarea id="respIA" rows="2" placeholder="Sua resposta (Enter envia)">${esc(ia.rascunho)}</textarea>
@@ -2066,12 +2088,8 @@ function htmlPainelIA(ji) {
   else if (ia.rodando) corpo = `<p class="sutil">${esc(J(ia.ji)?.nome || 'A outra IA')} está jogando. ${esc(jog.nome)} espera a vez dela.</p>`;
   else corpo = `<textarea data-ia="msg" data-j="${ji}" rows="2" placeholder="Fale com ${esc(jog.nome)} (Enter envia): “Ataco com Dina e o Zumbi, você bloqueia?”">${esc(ia.alvo === ji ? ia.rascunho : '')}</textarea>
     <div class="acoes"><button class="pri" data-a="enviarIA" data-j="${ji}">Enviar</button>${estado.vez === ji ? `<button data-a="jogarIA" data-j="${ji}">${esc(jog.nome)} joga a vez</button>` : ''}</div>`;
-  const info = via === 'conector' ? 'pelo conector'
-    : `${esc(nomeModelo(ji))} · nesta sessão: ${(ia.uso[ji]?.entrada || 0).toLocaleString('pt-BR')} tokens de entrada, ${(ia.uso[ji]?.saida || 0).toLocaleString('pt-BR')} de saída`;
-  return `<section class="painel-ia" aria-label="IA ${esc(jog.nome)}">
-    <div class="cab"><b>${esc(jog.nome)} · IA</b><span class="sutil">${info}</span>
-    ${via === 'api' || sozinha ? '<button class="min" data-a="configIA">Configurar</button>' : ''}</div>
-    <details class="feed-det" ${ui.feedAberto ? 'open' : ''}><summary>Log e mensagens</summary><div class="feed" aria-live="polite">${feed}</div></details>${corpo}</section>`;
+  const info = `${esc(nomeModelo(ji))} · nesta sessão: ${(ia.uso[ji]?.entrada || 0).toLocaleString('pt-BR')} tokens de entrada, ${(ia.uso[ji]?.saida || 0).toLocaleString('pt-BR')} de saída`;
+  return `<div class="ctl-ia"><div><b>${esc(jog.nome)}</b> <span class="sutil">${info}</span></div>${corpo}</div>`;
 }
 
 // Opções de "qual IA" para uma vaga (preparação e janela de configuração)
