@@ -224,15 +224,19 @@ export type Destino = ZonaNome | 'topo' | 'fundo' | 'pilha';
 
 // Move uma carta entre zonas cuidando de fichas, mão oculta, imposto de comandante e pilha.
 // Devolve o texto para o histórico.
-export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: string): string {
+// `para` (só com destino campo ou pilha): quem passa a controlar a carta; o dono não muda.
+export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: string, para?: number): string {
   const { estado } = m;
   const inst = lugar.inst;
   // a carta volta às zonas do DONO, mesmo que outro jogador a controle no campo; no campo fica com quem controla
-  const donoIdx = destino === 'campo' ? lugar.ji : (inst.donoOriginal ?? lugar.ji);
+  const donoReal = inst.donoOriginal ?? lugar.ji;
+  const pega = para !== undefined && (destino === 'campo' || destino === 'pilha');
+  const donoIdx = pega ? para : destino === 'campo' ? lugar.ji : donoReal;
   const jog = estado.jogadores[donoIdx];
   if (lugar.zona === 'pilha') estado.pilha!.splice(lugar.idx, 1);
   else estado.jogadores[lugar.ji].zonas[lugar.zona].splice(lugar.idx, 1);
-  if (destino !== 'campo') delete inst.donoOriginal;
+  if (pega && para !== donoReal) inst.donoOriginal = donoReal;
+  else if (pega || destino !== 'campo') delete inst.donoOriginal;
   if (destino !== 'campo') { delete inst.nota; delete inst.ptBase; delete inst.ptMod; }
   // a carta deixa de ser "item da pilha": tira os campos extras
   delete (inst as Partial<ItemPilha>).dono; delete (inst as Partial<ItemPilha>).alvo;
@@ -264,7 +268,7 @@ export function moverInterno(m: Mesa, lugar: Lugar, destino: Destino, alvo?: str
   const rot = destino === 'topo' ? 'o topo do grimório' : destino === 'fundo' ? 'o fundo do grimório' : ZONAS[destino].toLowerCase();
   const dica = ['cemiterio', 'exilio', 'mao', 'topo', 'fundo'].includes(destino) && inst.carta && jog.comandantes.includes(inst.carta)
     ? ' [é um comandante: se o dono quiser, mova para a zona de comando]' : '';
-  return `${nomeDe(m, inst)} (${jog.nome}) → ${rot}${extra}${dica}`;
+  return `${nomeDe(m, inst)} (${jog.nome}${pega && para !== donoReal ? `, carta de ${estado.jogadores[donoReal].nome}` : ''}) → ${rot}${extra}${dica}`;
 }
 
 // Descreve um alvo: se for o uid de uma carta, usa o nome dela; senão, o texto livre.
@@ -387,7 +391,7 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     oponente: grande ? undefined : deFora(op),
     oponentes: grande ? outros.map(i => deFora(estado.jogadores[i])) : undefined,
     pilha: (estado.pilha ?? []).map(p => ({
-      uid: p.uid, nome: nomeDe(m, p), dono: estado.jogadores[p.dono]?.nome, ...(p.alvo ? { alvo: p.alvo } : {})
+      uid: p.uid, nome: nomeDe(m, p), dono: estado.jogadores[p.dono]?.nome, ...(p.donoOriginal !== undefined ? { cartaDe: estado.jogadores[p.donoOriginal]?.nome } : {}), ...(p.alvo ? { alvo: p.alvo } : {})
     }))
   };
 }
@@ -444,16 +448,18 @@ export function comprar(m: Mesa, ator: Ator, quantidade: number, efeito = false)
 // Joga uma carta da mão (ou o comandante, que sai da zona de comando)
 export function jogarCarta(m: Mesa, ator: Ator, uid: string, destino: 'campo' | 'pilha' | 'cemiterio', alvo?: string, entraVirada = false) {
   const a = exigirCarta(m.estado, uid);
-  // da mão, do comando e também do cemitério e do exílio (flashback, retrace, foretell, "pode ser jogada do exílio"...)
-  if (a.ji !== ator.ji || !['mao', 'comando', 'cemiterio', 'exilio'].includes(a.zona)) {
-    throw new ErroJogo('jogar_carta serve para cartas da sua mão, da zona de comando, do seu cemitério ou do seu exílio. Para outras zonas, use mover_carta.');
+  // da mão, do comando e também do cemitério e do exílio (flashback, retrace, foretell, "pode ser jogada do exílio"...),
+  // inclusive os de outro jogador, quando um efeito deixa jogar as cartas dele: quem joga controla, o dono não muda
+  if (!(a.zona === 'cemiterio' || a.zona === 'exilio' || (a.ji === ator.ji && (a.zona === 'mao' || a.zona === 'comando')))) {
+    throw new ErroJogo('jogar_carta serve para cartas da sua mão, da zona de comando e de qualquer cemitério ou exílio (o de outro jogador, só quando um efeito deixar). Para outras zonas, use mover_carta.');
   }
   const textoAlvo = destino === 'pilha' ? descreverAlvo(m, alvo) : undefined;
   const doComando = a.zona === 'comando';
-  const texto = moverInterno(m, a, destino, textoAlvo);
+  const alheia = a.ji !== ator.ji ? ` de ${m.estado.jogadores[a.ji].nome}` : '';
+  const texto = moverInterno(m, a, destino, textoAlvo, ator.ji);
   const imposto = a.inst.imposto || 0;
   if (entraVirada && destino === 'campo') a.inst.virada = true; // "entra no campo virada"
-  const deOnde = a.zona === 'cemiterio' ? ' (do cemitério)' : a.zona === 'exilio' ? ' (do exílio)' : '';
+  const deOnde = a.zona === 'cemiterio' ? ` (do cemitério${alheia})` : a.zona === 'exilio' ? ` (do exílio${alheia})` : '';
   registrar(m.estado, ator.autor, `jogou${deOnde} ${texto}${entraVirada && destino === 'campo' ? ' (entrou virada)' : ''}${textoAlvo ? ` — alvo: ${textoAlvo}` : ''}`);
   return `${nomeDe(m, a.inst)} foi para ${ZONAS[destino].toLowerCase()}${entraVirada && destino === 'campo' ? ' virada' : ''}${textoAlvo ? ` com alvo ${textoAlvo}` : ''}.` +
     (doComando ? ` Imposto de comandante pago agora: +${(imposto - 1) * 2}; na próxima vez será +${imposto * 2}.` : '') +
@@ -464,17 +470,15 @@ export function moverCarta(m: Mesa, ator: Ator, uid: string, destino: Destino) {
   const a = exigirCarta(m.estado, uid);
   const dono = m.estado.jogadores[a.inst.donoOriginal ?? a.ji];
   const ehComandante = !!a.inst.carta && !a.inst.ficha && dono.comandantes.includes(a.inst.carta);
-  // do oponente: campo e pilha; e o comandante dele pode voltar à zona de comando vindo do cemitério ou do exílio
-  const comandanteVoltando = destino === 'comando' && ehComandante && (a.zona === 'cemiterio' || a.zona === 'exilio');
-  if (a.ji !== ator.ji && a.zona !== 'campo' && a.zona !== 'pilha' && !comandanteVoltando) {
-    throw new ErroJogo('Das cartas do oponente, você só pode mover as que estão no campo ou na pilha (e o comandante dele, do cemitério ou do exílio, para a zona de comando).');
+  // de outro jogador: só as zonas que todos veem; mão e grimório são ocultos, e o comando é dele
+  if (a.ji !== ator.ji && !['campo', 'pilha', 'cemiterio', 'exilio'].includes(a.zona)) {
+    throw new ErroJogo('Das cartas de outro jogador, você só pode mover as que estão no campo, na pilha, no cemitério ou no exílio.');
   }
-  if (a.zona === 'grimorio' && a.ji !== ator.ji) throw new ErroJogo('Essa carta está oculta para você.');
   if (destino === 'comando' && !ehComandante) throw new ErroJogo('Só o comandante vai para a zona de comando.');
   if (a.zona === destino) throw new ErroJogo('A carta já está nessa zona.');
   const texto = moverInterno(m, a, destino);
   registrar(m.estado, ator.autor, texto);
-  return `${texto}.` + (a.zona === 'comando' && destino === 'campo' ? ` Na próxima vez, o imposto será +${(a.inst.imposto || 0) * 2}.` : '');
+  return `${texto}.` + (a.ji !== ator.ji && destino === 'campo' ? ` Está na mesa de ${m.estado.jogadores[a.ji].nome}; se o efeito dá o controle a você, use enviar_para_mesa com para="eu".` : '') + (a.zona === 'comando' && destino === 'campo' ? ` Na próxima vez, o imposto será +${(a.inst.imposto || 0) * 2}.` : '');
 }
 
 function exigirNoCampo(m: Mesa, uid: string): Lugar {
@@ -581,11 +585,19 @@ export function revelarCarta(m: Mesa, ator: Ator, uid: string, revelar: boolean)
   return `${nomeDe(m, a.inst)} ${revelar ? 'revelada ao oponente' : 'escondida de novo'}.`;
 }
 
-// Passa uma permanente do campo de um jogador para o campo do outro (Donate, Control Magic...).
+// Passa uma permanente do campo de um jogador para o campo do outro (Donate, Control Magic...), ou põe no campo
+// de alguém uma carta de um cemitério ou exílio, de qualquer dono (Reanimate, Beacon of Unrest...).
 // Marcadores, virada e anexos vão junto. Só o controle muda: se morrer ou for exilada, vai às zonas do dono.
 export function enviarParaMesa(m: Mesa, ator: Ator, uid: string, para: string) {
-  const a = exigirNoCampo(m, uid);
+  const a = exigirCarta(m.estado, uid);
+  if (!['campo', 'cemiterio', 'exilio'].includes(a.zona)) throw new ErroJogo('Essa carta não está no campo, num cemitério nem num exílio.');
   const destino = qualJogador(m.estado, ator.ji, para);
+  if (a.zona !== 'campo') {
+    const deOnde = `do ${ZONAS[a.zona].toLowerCase()} de ${m.estado.jogadores[a.ji].nome}`;
+    const texto = moverInterno(m, a, 'campo', undefined, destino);
+    registrar(m.estado, ator.autor, `${texto} (${deOnde})`);
+    return `${texto}, vinda ${deOnde}.`;
+  }
   if (a.ji === destino) throw new ErroJogo(`${nomeDe(m, a.inst)} já está na mesa de ${m.estado.jogadores[destino].nome}.`);
   m.estado.jogadores[a.ji].zonas.campo.splice(a.idx, 1);
   m.estado.jogadores[destino].zonas.campo.push(a.inst);

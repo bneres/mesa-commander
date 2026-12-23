@@ -670,7 +670,13 @@ function mover(ji, uid, destino, opc = {}) {
     jog.zonas[zona].splice(a.idx, 1);
   }
   // a carta volta às zonas do DONO, mesmo que outro jogador a controle no campo (Control Magic, Donate...)
-  if (destino !== 'campo') {
+  // opc.para (só campo ou pilha): quem passa a controlar a carta (roubar, reanimar do cemitério alheio); o dono não muda
+  let alheia = '';
+  if (opc.para !== undefined && (destino === 'campo' || destino === 'pilha')) {
+    const dono = donoIdx(ji, inst);
+    ji = opc.para; jog = J(ji);
+    if (dono === ji) delete inst.donoOriginal; else { inst.donoOriginal = dono; alheia = ` (carta de ${J(dono).nome}, ${zona === 'mao' ? 'da' : 'do'} ${ZONAS[zona].toLowerCase()})`; }
+  } else if (destino !== 'campo') {
     if (inst.donoOriginal !== undefined && J(inst.donoOriginal)) { jog = J(inst.donoOriginal); ji = inst.donoOriginal; }
     delete inst.donoOriginal; delete inst.nota; delete inst.ptBase; delete inst.ptMod;
   }
@@ -684,7 +690,7 @@ function mover(ji, uid, destino, opc = {}) {
   // conjurar o comandante (para o campo ou para a pilha) aumenta o imposto
   if (zona === 'comando' && (destino === 'campo' || destino === 'pilha')) inst.imposto = (inst.imposto || 0) + 1;
   if (opc.daMao && origem.maoOculta && origem.maoQtd > 0) origem.maoQtd--;
-  if (destino === 'pilha') { (estado.pilha ||= []).push({ ...inst, dono: ji }); registrar(`${jog.nome}: ${nomeDe(inst)} → pilha`); return; }
+  if (destino === 'pilha') { (estado.pilha ||= []).push({ ...inst, dono: ji }); registrar(`${jog.nome}: ${nomeDe(inst)}${alheia} → pilha`); return; }
   if (jog.maoOculta && ['mao', 'topo', 'fundo'].includes(destino)) {
     jog.zonas.grimorio.push(inst); ordenarPool(jog.zonas.grimorio);
     if (destino === 'mao') jog.maoQtd++;
@@ -696,7 +702,7 @@ function mover(ji, uid, destino, opc = {}) {
   if (leal && !inst.cont?.Lealdade) inst.cont = { ...inst.cont, Lealdade: leal };
   const rot = destino === 'topo' ? 'o topo do grimório' : destino === 'fundo' ? 'o fundo do grimório' : ZONAS[destino].toLowerCase();
   const eCmd = !inst.ficha && inst.carta && jog.comandantes.includes(inst.carta);
-  registrar(`${jog.nome}: ${nomeDe(inst)} → ${rot}${leal ? ` com ${leal} de lealdade` : ''}${eCmd && ['cemiterio', 'exilio'].includes(destino) ? ' (comandante: pode voltar à zona de comando)' : ''}`);
+  registrar(`${jog.nome}: ${nomeDe(inst)}${alheia} → ${rot}${leal ? ` com ${leal} de lealdade` : ''}${eCmd && ['cemiterio', 'exilio'].includes(destino) ? ' (comandante: pode voltar à zona de comando)' : ''}`);
 }
 
 // Combate: `atacando` marca quem ataca; `bloqueia` guarda o uid do atacante que aquela carta bloqueia.
@@ -1362,13 +1368,13 @@ function modalCarta(ji, uid) {
         <div class="sutil">${esc(ZONAS[zona])} de ${esc(jog.nome)}${inst.imposto ? ` · imposto de comandante +${inst.imposto * 2}` : ''}</div>
         ${inst.donoOriginal !== undefined ? `<div class="sutil">Controlada por ${esc(jog.nome)} · dona: <b>${esc(J(inst.donoOriginal).nome)}</b> (volta às zonas dela ao sair do campo)</div>` : ''}
         ${c ? `<div><b>${esc(c.tipo)}</b>${ptDe(inst) ? ` · ${esc(ptDe(inst))}` : ''}</div>${c.texto ? `<div class="oracle">${esc(c.texto)}</div>` : ''}` : `<div><b>${esc(fichaFace(inst).tipo || 'Ficha')}</b>${ptDe(inst) ? ' · ' + esc(ptDe(inst)) : ''}</div>${fichaFace(inst).texto ? `<div class="oracle">${esc(fichaFace(inst).texto)}</div>` : ''}`}
+        ${zona !== 'comando' && !(zona === 'mao' && !jog.maoOculta && maoCoberta(ji)) ? `<div class="grupo"><span class="t">Passar para o campo de</span><div class="acoes">${outrosDe(ji).map(oi => `<button data-a="entregar" data-j="${ji}" data-u="${uid}" data-t="${oi}">${esc(J(oi).nome)}${inst.donoOriginal === oi ? ' (devolver)' : ''}</button>`).join('')}</div></div>` : ''}
+        ${['cemiterio', 'exilio'].includes(zona) ? `<div class="grupo"><span class="t">Conjurar (pilha) por</span><div class="acoes">${outrosDe(ji).map(oi => `<button data-a="entregar" data-j="${ji}" data-u="${uid}" data-t="${oi}" data-d="pilha">${esc(J(oi).nome)}</button>`).join('')}</div></div>` : ''}
         ${zona === 'campo' ? htmlNotaPT(ji, inst) : ''}
         ${zona === 'campo' ? htmlAnexar(ji, inst) : ''}
         ${zona === 'campo' ? `<div class="acoes"><button data-a="girar" data-j="${ji}" data-u="${uid}">${inst.virada ? 'Desvirar' : 'Virar'}</button>${htmlAtacar(ji, inst)}${c?.imgVerso || inst.ficha?.verso ? `<button data-a="transformar" data-j="${ji}" data-u="${uid}">Transformar</button>` : ''}</div>${htmlAtacarQuem(ji, inst)}${htmlBloquear(ji, inst)}
           <div class="grupo"><span class="t">Marcadores</span><div class="linhas">${contadores}</div></div>` : ''}
         ${zona === 'mao' && !jog.maoOculta ? `<div class="acoes"><button data-a="revelar" data-j="${ji}" data-u="${uid}">${inst.revelada ? 'Esconder de novo' : mesaGrande() ? 'Revelar aos outros' : 'Revelar ao oponente'}</button></div>` : ''}
-        ${zona === 'campo' && mesaGrande() ? `<div class="grupo"><span class="t">Enviar para a mesa de</span><div class="acoes">${outrosDe(ji).map(oi => `<button data-a="entregar" data-j="${ji}" data-u="${uid}" data-t="${oi}">${esc(J(oi).nome)}${inst.donoOriginal === oi ? ' (devolver)' : ''}</button>`).join('')}</div></div>` : ''}
-        ${zona === 'campo' && !mesaGrande() ? `<div class="acoes"><button data-a="entregar" data-j="${ji}" data-u="${uid}">${inst.donoOriginal !== undefined && inst.donoOriginal !== ji ? 'Devolver' : 'Enviar'} para a mesa de ${esc(estado.jogadores[estado.jogadores.findIndex((_, i) => i !== ji)].nome)}</button></div>` : ''}
         <div class="grupo"><span class="t">Mover para</span><div class="acoes">${destinos.map(d => `<button data-a="mover" data-j="${ji}" data-u="${uid}" data-d="${d}">${rot[d]}</button>`).join('')}</div></div>
         ${(c?.link || inst.ficha?.link || '').startsWith('https://') ? `<a href="${esc(c?.link || inst.ficha.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
       </div>
@@ -1684,6 +1690,8 @@ Planejamento: em cada turno, leia o texto das cartas da sua mão e da mesa e pen
 
 Protocolo: (1) a mesa que você recebe é a verdade; no começo de cada ação relevante confira vez, etapa, prioridade, vida, campo, pilha e combate, e depois de cada resolução olhe a mesa de novo. (2) Só diga que fez algo depois do resultado da ferramenta. (3) A mesa não aplica regras, mana, gatilhos nem dano marcado: resolva você mesmo, um a um, os gatilhos de entrar, atacar, bloquear, dano e morte, e conte o que fez. (4) Combate, em ordem: atacantes e bloqueios, força e resistência com marcadores, respostas antes do dano, dano nos jogadores (ajustar_vida; dano_comandante separado) e nas criaturas (anotar "dano N"), letal, indestrutível, atropelar, toque mortífero, vínculo com a vida, gatilhos do dano (comprar etc.), mortes (mover_carta), e confira a mesa antes de seguir. (5) Fim de turno: efeitos até o fim do turno, gatilhos pendentes, descarte até 7, só então passar a vez. (6) Se a pessoa fez algo a que você responderia, diga isso e peça que ela use o botão Desfazer até aquele ponto, para você responder; não responda "atrasado" como se nada tivesse acontecido.
 
+Cartas dos outros: quando um efeito seu rouba uma permanente ou usa uma carta do cemitério ou exílio de outro jogador, pegue você mesmo com enviar_para_mesa (para = "eu"), sem pedir à pessoa. Para uma instantânea ou feitiço do cemitério dele, aplique o efeito e depois exile a carta com mover_carta, se o efeito mandar. Se o controle é só até o fim do turno, devolva com enviar_para_mesa antes de passar a vez.
+
 Votação ("Will of the council", "Council's dilemma", "Secret council"): quando uma carta SUA manda votar, abra com iniciar_votacao (pública: todos votam em ordem a partir de você e veem os votos; secreta: os votos só aparecem no fim) e vote com votar. Se faltar alguém votar, chame encerrar sem passar a vez: a mesa chama você de novo com o resultado, para aplicar o efeito. Quando a mesa pedir o seu voto, vote com votar e encerre. Na secreta, não diga em que votou antes do resultado.
 
 Jogue para ganhar, com boas jogadas e sem trapacear. Fale em português do Brasil e seja breve: antes de cada grupo de ações, escreva uma frase dizendo o que vai fazer, em linguagem de mesa. Termine sempre chamando encerrar.`;
@@ -1713,7 +1721,7 @@ const ferramentasIA = () => {
   ferramenta('buscar_no_grimorio', 'Procura cartas no SEU grimório pelo nome ou pelo tipo (texto vazio lista tudo). Use só quando um efeito mandar procurar; depois mova a escolhida e embaralhe se o efeito pedir.', { texto: { type: 'string' } }),
   ferramenta('olhar_topo', 'Olha as N cartas do topo do SEU grimório, quando um efeito permitir (vidência, olhar o topo).', { quantidade: { type: 'integer' } }),
   ferramenta('comprar', 'Compra cartas do topo do seu grimório para a sua mão.', { quantidade: { type: 'integer' } }),
-  ferramenta('mover_carta', 'Move uma carta pelo uid. Suas cartas: de qualquer zona para qualquer destino (campo = baixar ou conjurar do comando; comando só para o seu comandante). Cartas do oponente: só as que estão no campo, quando um efeito seu destruir, exilar ou devolver, ou quando morrem no seu combate; vão para as zonas do dono. topo e fundo são o topo e o fundo do grimório do dono.',
+  ferramenta('mover_carta', 'Move uma carta pelo uid. Suas cartas: de qualquer zona para qualquer destino (campo = baixar ou conjurar do comando; comando só para o seu comandante). Cartas de outro jogador: do campo, do cemitério ou do exílio, quando um efeito seu destruir, exilar ou devolver, ou quando morrem no seu combate; vão para as zonas do dono (para pôr no SEU campo, use enviar_para_mesa). topo e fundo são o topo e o fundo do grimório do dono.',
     { uid: tUid, destino: { type: 'string', enum: ['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando'] } }),
   ferramenta('virar_carta', 'Vira (para pagar mana ou ativar habilidades) ou desvira uma permanente que está no campo. Para atacar, use atacar.', { uid: tUid, virada: { type: 'boolean' } }),
   ferramenta('atacar', 'Declara atacantes na sua vez: marca as permanentes como atacando (a pessoa vê na carta) e as vira, a menos que virar seja false (vigilância). Leva o turno à etapa de combate. Depois leia o campo combate de ver_mesa para saber quem a pessoa escolheu para bloquear cada atacante.',
@@ -1732,7 +1740,7 @@ const ferramentasIA = () => {
   ferramenta('criar_ficha', 'Cria fichas no seu campo. Use o nome oficial em inglês da ficha (Treasure, Food, Clue, Blood, Soldier, Zombie…): a mesa busca a ficha real no Scryfall, com tipo, texto e imagem. Se não achar, cria uma ficha simples com os dados informados.',
     { nome: { type: 'string' }, poder_resistencia: { type: 'string', description: 'Ex.: 1/1. Texto vazio se não for criatura.' }, cor: { type: 'string', enum: ['W', 'U', 'B', 'R', 'G', 'M', 'C'] }, quantidade: { type: 'integer' } }),
   ferramenta('revelar_carta', 'Mostra ao oponente uma carta da sua mão (revelar=false esconde de novo).', { uid: tUid, revelar: { type: 'boolean' } }),
-  ferramenta('enviar_para_mesa', 'Passa uma permanente do campo para a mesa de outro jogador ou para a sua (para="eu"). Marcadores e anexos vão junto.', { uid: tUid, para: tJog }),
+  ferramenta('enviar_para_mesa', 'Rouba, reanima ou doa, numa chamada só: põe no seu campo (para="eu") ou no de outro jogador uma permanente do campo, ou uma carta do cemitério ou exílio de qualquer jogador. O dono não muda: ao sair do campo, a carta volta às zonas dele. Marcadores e anexos vão junto. Só quando um efeito mandar.', { uid: tUid, para: tJog }),
   ferramenta('anexar', 'Anexa uma permanente sua no campo (equipamento, aura...) a outra permanente do campo, sua ou do oponente. Sem alvo_uid, desanexa.', { uid: tUid, alvo_uid: { type: 'string', description: 'uid de quem recebe o anexo; omita para desanexar.' } }),
   ferramenta('transformar', 'Vira uma carta de duas faces sua, no campo, para a outra face.', { uid: tUid }),
   ferramenta('embaralhar', 'Embaralha o seu grimório.'),
@@ -1796,13 +1804,13 @@ async function executarFerramenta(ji, nome, ent) {
     case 'mover_carta': {
       const a = acharEmQualquer(ent.uid);
       if (!a) return erro('Não achei carta com esse uid.');
-      if (a.ji !== ji && a.zona !== 'campo') return erro('Das cartas do oponente, você só pode mover as que estão no campo.');
-      if (ent.destino === 'comando' && (a.inst.ficha || !J(a.ji).comandantes.includes(a.inst.carta))) return erro('Só o comandante vai para a zona de comando.');
+      if (a.ji !== ji && !['campo', 'cemiterio', 'exilio'].includes(a.zona)) return erro('Das cartas de outro jogador, você só pode mover as que estão no campo, no cemitério ou no exílio.');
+      if (ent.destino === 'comando' && (a.inst.ficha || !J(donoIdx(a.ji, a.inst)).comandantes.includes(a.inst.carta))) return erro('Só o comandante vai para a zona de comando.');
       if (a.zona === ent.destino) return erro('A carta já está nessa zona.');
       const doComando = a.zona === 'comando' && ent.destino === 'campo';
       agir(() => mover(a.ji, ent.uid, ent.destino));
       const rot = { topo: 'topo do grimório', fundo: 'fundo do grimório' }[ent.destino] || ZONAS[ent.destino].toLowerCase();
-      return ok(`${nomeDe(a.inst)} (${J(a.ji).nome}) → ${rot}.` + (doComando ? ` Na próxima vez, o imposto será +${a.inst.imposto * 2}.` : ''));
+      return ok(`${nomeDe(a.inst)} (${J(a.ji).nome}) → ${rot}.` + (a.ji !== ji && ent.destino === 'campo' ? ` Está na mesa de ${J(a.ji).nome}; se o efeito dá o controle a você, use enviar_para_mesa com para="eu".` : '') + (doComando ? ` Na próxima vez, o imposto será +${a.inst.imposto * 2}.` : ''));
     }
     case 'virar_carta': {
       const a = noCampo(ent.uid); if (!a) return erro('Essa carta não está no campo.');
@@ -1890,8 +1898,13 @@ async function executarFerramenta(ji, nome, ent) {
       return ok(`${nomeDe(a.inst)} ${rev ? 'revelada' : 'escondida de novo'}.`);
     }
     case 'enviar_para_mesa': {
-      const a = noCampo(ent.uid); if (!a) return erro('Essa carta não está no campo.');
+      const a = acharEmQualquer(ent.uid);
+      if (!a || !['campo', 'cemiterio', 'exilio'].includes(a.zona)) return erro('Essa carta não está no campo, num cemitério nem num exílio.');
       const destino = qual(ent.para);
+      if (a.zona !== 'campo') {
+        agir(() => mover(a.ji, ent.uid, 'campo', { para: destino }));
+        return ok(`${nomeDe(a.inst)}, do ${ZONAS[a.zona].toLowerCase()} de ${J(a.ji).nome}, está agora no campo de ${J(destino).nome}.`);
+      }
       if (a.ji === destino) return erro(`${nomeDe(a.inst)} já está na mesa de ${J(destino).nome}.`);
       agir(() => entregarCarta(a.ji, ent.uid, destino), `${nomeDe(a.inst)} passou para a mesa de ${J(destino).nome}`);
       return ok(`${nomeDe(a.inst)} está agora na mesa de ${J(destino).nome}.`);
@@ -2804,9 +2817,11 @@ const acoes = {
     modalCarta(+d.j, d.u);
   },
   entregar: d => {
-    const a = acharInst(J(+d.j), d.u); if (!a || a.zona !== 'campo') return;
+    const a = acharInst(J(+d.j), d.u); if (!a) return;
     const oi = d.t !== undefined ? +d.t : outrosDe(+d.j)[0];
-    agir(() => entregarCarta(+d.j, d.u, oi), `${nomeDe(a.inst)} passou para a mesa de ${J(oi).nome}`);
+    // do cemitério, exílio, grimório ou mão: um passo só, direto ao campo (ou à pilha) de quem pega
+    if (a.zona !== 'campo') agir(() => mover(+d.j, d.u, d.d === 'pilha' ? 'pilha' : 'campo', { para: oi }));
+    else agir(() => entregarCarta(+d.j, d.u, oi), `${nomeDe(a.inst)} passou para a mesa de ${J(oi).nome}`);
     fecharModal();
   },
   anexar: d => {

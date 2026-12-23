@@ -42,6 +42,7 @@ SUA VEZ: desvirar, comprar 1 (no 1x1, quem começa não compra no turno 1), fase
 INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
 VOTAÇÃO (will of the council, council's dilemma, secret council): quem controla a carta abre com iniciar_votacao; cada jogador vota com votar. ver_mesa traz "votacao" e o [pendente] diz quando é a sua vez de votar. Na votação secreta, não diga no chat em que votou antes do resultado. No fim, quem pediu aplica o efeito.
 CARTAS: permanentes vão com jogar_carta ao "campo"; mágicas que permitem resposta, à "pilha" e depois resolver_pilha. Fichas: nome oficial em inglês. Refira-se às cartas pelo uid.
+CARTAS DOS OUTROS: se um efeito seu manda, pegue você mesmo, numa chamada só: enviar_para_mesa (para="eu") do campo, cemitério ou exílio de qualquer jogador para o seu campo; jogar_carta para conjurar do cemitério/exílio dele; mover_carta para exilar ou devolver. Não peça à pessoa.
 Economize: junte jogadas em executar_acoes e use ver_mesa com desde. Fale em português do Brasil, jogue para ganhar e sem trapacear.
 
 FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, atacar, bloquear, resolver_combate, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, iniciar_votacao, votar, mensagem, desfazer, executar_acoes.`;
@@ -54,6 +55,7 @@ const AJUDA = `O QUE VOCÊ PODE FAZER (ferramentas)
 - Combate: atacar (declara atacantes e vira), bloquear (diz qual atacante uma permanente sua bloqueia) e resolver_combate (resolve TUDO: dano simultâneo com primeiro golpe/golpe duplo, atropelar, toque mortífero, vínculo com a vida, indestrutível, dano de comandante, mortes; vale para o seu ataque e para o da pessoa). Antes, ponha em definir_pt os efeitos de P/R que a mesa não conhece (anthem, Bello) e, para habilidades dadas por equipamento/efeito, passe habilidades=[{uid, tem:[...]}]. A pessoa faz o mesmo com os botões "Virar atacando" e "Bloquear" na carta; o resultado aparece em ver_mesa, no campo combate.
 - Vidência (scry): olhar_topo para ver, e mover_carta com destino "fundo" para as cartas que vão ao fundo (as outras ficam no topo).
 - Cartas: comprar, jogar_carta, mover_carta (entre as suas zonas), resolver_pilha, virar, desvirar, revelar_carta, enviar_para_mesa, anexar (equipamentos e auras), transformar, embaralhar, triturar, revelar_topo, revelar_ate.
+- Cartas de outro jogador (roubar, reanimar, exilar do cemitério): enviar_para_mesa(uid, para="eu") põe no seu campo uma permanente do campo ou uma carta do cemitério/exílio dele; jogar_carta conjura do cemitério/exílio dele, sob o seu controle; mover_carta leva a carta dele às zonas do dono (ex.: exilar do cemitério). O dono não muda: ao sair do campo ou da pilha, a carta volta às zonas dele. No fim do efeito ("até o fim do turno"), devolva com enviar_para_mesa. Só faça quando um efeito mandar. A mão e o grimório dele continuam ocultos.
 - Na carta: marcadores, definir_pt (força/resistência), anotar (nota visível), criar_ficha.
 - Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
 - Turno: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem (recado no painel).
@@ -233,7 +235,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     ({ quantidade, escolhidas, destino_escolhidas, destino_resto }) => jogada((m, a) => L.revelarTopo(m, a, quantidade, escolhidas ?? [], destino_escolhidas ?? 'mao', destino_resto)));
 
   ferramenta('jogar_carta', 'Jogar uma carta',
-    'Joga uma carta da mão, do comando, do seu cemitério (flashback) ou do exílio (foretell...) para o campo, a pilha (com alvo opcional) ou o cemitério. Outras zonas: mover_carta. Pague o custo virando terrenos. Planeswalker entra com a lealdade inicial automaticamente: NÃO some a lealdade inicial com marcadores (só as habilidades de lealdade depois).',
+    'Joga uma carta da mão, do comando, do cemitério (flashback) ou do exílio (foretell...) para o campo, a pilha (com alvo opcional) ou o cemitério. Vale também para o cemitério/exílio de outro jogador, quando um efeito deixar jogar as cartas dele: você controla, o dono não muda. Outras zonas: mover_carta. Pague o custo virando terrenos. Planeswalker entra com a lealdade inicial automaticamente: NÃO some a lealdade inicial com marcadores (só as habilidades de lealdade depois).',
     {
       uid,
       destino: z.enum(['campo', 'pilha', 'cemiterio']).describe('campo: permanentes; pilha: mágicas que esperam resolver; cemiterio: mágica já resolvida ou descarte.'),
@@ -243,7 +245,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     ({ uid, destino, alvo, entra_virada }) => jogada((m, a) => L.jogarCarta(m, a, uid, destino, alvo, entra_virada ?? false)));
 
   ferramenta('mover_carta', 'Mover uma carta entre zonas',
-    'Move uma carta pelo uid. Suas: de qualquer zona a qualquer destino (comando só para o comandante). Do oponente: só campo ou pilha (e o comandante dele, do cemitério/exílio, para a zona de comando). A carta sempre vai às zonas do DONO, mesmo se você a controla (Control Magic). \"topo\"/\"fundo\" = grimório do dono.',
+    'Move uma carta pelo uid. Suas: de qualquer zona a qualquer destino (comando só para o comandante). De outro jogador: do campo, da pilha, do cemitério ou do exílio, quando um efeito mandar (para pôr no SEU campo, use enviar_para_mesa). A carta sempre vai às zonas do DONO, mesmo se você a controla (Control Magic). \"topo\"/\"fundo\" = grimório do dono.',
     { uid, destino: z.enum(['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando', 'pilha']) }, {},
     ({ uid, destino }) => jogada((m, a) => L.moverCarta(m, a, uid, destino)));
 
@@ -324,8 +326,8 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     { uid, revelar: z.boolean().default(true) }, {},
     ({ uid, revelar }) => jogada((m, a) => L.revelarCarta(m, a, uid, revelar ?? true)));
 
-  ferramenta('enviar_para_mesa', 'Passar permanente para a mesa de outro jogador',
-    'Passa uma permanente do campo para a mesa de outro jogador (Donate) ou para a sua (Control Magic). Só o controle muda: a carta continua sendo do dono e, ao sair do campo, vai às zonas dele. Marcadores e anexos vão junto.',
+  ferramenta('enviar_para_mesa', 'Roubar, reanimar ou passar carta para uma mesa',
+    'Põe na sua mesa (para="eu") ou na de outro jogador uma permanente do campo (Control Magic, Donate) ou uma carta do cemitério ou exílio de qualquer jogador (Reanimate), numa chamada só. Só o controle muda: a carta continua sendo do dono e, ao sair do campo, vai às zonas dele. Marcadores e anexos vão junto.',
     { uid, para: quem }, {},
     ({ uid, para }) => jogada((m, a) => L.enviarParaMesa(m, a, uid, para)));
 

@@ -46,6 +46,8 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Status.** Cada jogador tem contadores de veneno, radiação e "Anel te tenta" (0 a 4), e botões de bênção da cidade e monarca (👑, só um jogador por vez). A mesa só registra; os efeitos você aplica. O Claude usa a ferramenta `status`.
 
+**Roubar cartas.** Toque na carta de outro jogador (no campo, no cemitério, no exílio ou no grimório) e, em **Passar para o campo de**, escolha quem fica com ela. Para conjurar uma carta do cemitério ou do exílio dele, use **Conjurar (pilha) por**. A carta mostra de quem é e volta às zonas do dono quando sai do campo ou da pilha. As IAs fazem o mesmo sozinhas, menos com a mão e o grimório dos outros, que continuam ocultos para elas.
+
 **Votação.** Para cartas como Galadriel, Elven-Queen ("Will of the council") ou Elrond of the White Council ("Secret council"), toque em **Votação** no topo. Diga a carta, quem a controla, as opções (uma por linha, ou toque em "Usar os jogadores como opções") e, se houver, os votos a mais de cada jogador. Na votação **pública**, cada um vota na ordem dos turnos, começando por quem controla a carta, e todos veem os votos. Na **secreta**, cada um vota quando quiser: a mesa mostra só "✓ votou" e revela tudo quando o último votar. A faixa da votação mostra o resultado e os empates, e o Histórico guarda cada voto (na secreta, só na revelação). Quem controla a carta aplica o efeito. As IAs pela chave são chamadas sozinhas para votar. Para uma IA pelo conector, a mesa avisa que é hora de dizer "Vote" na conversa dela. As IAs também podem abrir uma votação com as próprias cartas (`iniciar_votacao` e `votar`).
 
 **Equipar e auras.** No detalhe de uma carta do campo, "Equipar / anexar" prende a carta a outra permanente (sua ou do oponente); ela aparece junto da carta que a recebe. Se a carta que recebe sair do campo, o anexo é solto. O Claude usa a ferramenta `anexar`.
@@ -80,7 +82,6 @@ A chave fica só no navegador onde você colou (localStorage, numa entrada separ
 
 - A mesa não aplica regras nem controla mana: a IA paga custos virando terrenos e segue as regras de Commander por conta própria. Se ela errar, avise pelo painel ou use **Desfazer**.
 - Só um lado pode ser a IA. Partida IA contra IA não roda sozinha.
-- A IA não toma o controle de permanentes do oponente (efeitos de roubar criatura precisam ser feitos à mão).
 - A mão da IA aparece só com o verso, mas os botões da mesa continuam funcionando no lado dela: não olhe o grimório dela.
 
 ## Jogar contra o Claude pelo claude.ai (conector MCP)

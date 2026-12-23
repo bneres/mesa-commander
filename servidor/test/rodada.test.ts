@@ -57,11 +57,11 @@ describe('dono x controlador', () => {
 });
 
 describe('comandante do oponente', () => {
-  it('volta do cemiterio/exilio para a zona de comando do dono; outras cartas continuam bloqueadas', () => {
+  it('volta do cemiterio/exilio para a zona de comando do dono; mão e comando dos outros continuam bloqueados', () => {
     const adv = bielan().zonas.comando[0].uid;
     L.moverInterno(m, L.achar(m.estado, adv)!, 'exilio');
-    expect(() => L.moverCarta(m, ator, adv, 'mao')).toThrow(/só pode mover/);
     L.moverCarta(m, ator, adv, 'comando');
+    expect(() => L.moverCarta(m, ator, adv, 'mao')).toThrow(/só pode mover/);
     expect(bielan().zonas.comando.map(x => x.uid)).toContain(adv);
     const outra = bielan().zonas.mao[0].uid;
     expect(() => L.moverCarta(m, ator, outra, 'comando')).toThrow();
