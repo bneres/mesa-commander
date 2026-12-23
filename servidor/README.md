@@ -109,6 +109,7 @@ Não use a IA por chave de API e o conector ao mesmo tempo no mesmo lado da mesa
 | `anotar`, `definir_pt` | Nota em destaque na carta (escolhas feitas ao entrar) e P/R manual (base e modificador, somados aos marcadores +1/+1). |
 | `passar_fase`, `passar_vez` | Etapa do turno (informativa) e passar a vez. `turno` conta o turno de cada jogador (T1, T2, T3...) e a vez nova começa em "desvirar". |
 | `passar_prioridade` | Quando a pessoa passa a vez, a mesa espera o Claude responder no fim do turno; esta ferramenta conclui a troca. |
+| `iniciar_votacao`, `votar` | Votação pública (em ordem de turno, a partir de quem pediu, com os votos à vista) ou secreta (em qualquer ordem, revelada quando o último votar), com votos a mais por jogador. `ver_mesa` traz `votacao` (na secreta, os votos dos outros aparecem como "(secreto)" até o fim) e o `[pendente]` avisa quando é a vez de votar. |
 
 **Mesa de 3 ou 4 jogadores.** `ver_mesa` traz `oponentes` (lista, na ordem dos turnos) no lugar de `oponente`, cada um com a `vaga` (`j1` a `j4`). Onde a ferramenta pede `quem` ou `para`, vale `"eu"`, a vaga ou o nome; `"oponente"` só é aceito quando resta um. `atacar` recebe `quem` (chame de novo para dividir o ataque), só o jogador atacado pode `bloquear`, e `resolver_combate` devolve `danoAosJogadores`. No fim do turno de uma pessoa, `prioridade.fila` guarda quem ainda pode responder.
 
@@ -139,13 +140,14 @@ Cada jogada do Claude e cada gravação da mesa é uma requisição. A mesa mant
 ## Testes
 
 ```bash
-npm test             # 136 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
+npm test             # 177 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
 npm run test:dev     # ponta a ponta contra um "wrangler dev" de verdade + testes do JavaScript da mesa (leitura de lista, importação, fichas) com um Scryfall simulado
 npm run tipos        # confere os tipos (TypeScript)
 ```
 
 - `test/logica.test.ts`: as jogadas (regras, visibilidade, imposto de comandante, pilha, histórico).
 - `test/mcp.test.ts`: as ferramentas MCP, usando o cliente MCP oficial contra o Worker.
+- `test/votacao.test.ts`: votação pública e secreta (ordem, segredo, votos a mais, resultado e as ferramentas pelo conector).
 - `test/sync.test.ts`: GET/PUT do estado, controle de versão (409), eventos SSE, polling, segredo, CORS, limpeza.
 - `test-dev/e2e.test.ts`: sobe o `wrangler dev`, joga pelo cliente MCP e pela API da mesa, e reinicia o servidor para provar que a partida sobrevive.
 

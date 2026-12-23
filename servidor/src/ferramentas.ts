@@ -40,10 +40,11 @@ BOTÕES: se o seu cliente cria botões no chat, TODA resposta termina com: Na pi
 
 SUA VEZ: desvirar, comprar 1 (no 1x1, quem começa não compra no turno 1), fase principal, combate, segunda fase principal, descarte até 7, passar_vez. COMBATE: declare os atacantes com atacar (já vira) e leia o campo combate de ver_mesa: a pessoa marca na mesa quem bloqueia cada atacante, então não pergunte no chat. Quando ela atacar, leia combate e declare os seus bloqueios com bloquear. Depois chame resolver_combate. Na vez dela, só aja quando ela falar com você.
 INÍCIO: mulligan se quiser e termine com ficar_com_a_mao. Se ver_mesa mostrar "prioridade", responda e chame passar_prioridade.
+VOTAÇÃO (will of the council, council's dilemma, secret council): quem controla a carta abre com iniciar_votacao; cada jogador vota com votar. ver_mesa traz "votacao" e o [pendente] diz quando é a sua vez de votar. Na votação secreta, não diga no chat em que votou antes do resultado. No fim, quem pediu aplica o efeito.
 CARTAS: permanentes vão com jogar_carta ao "campo"; mágicas que permitem resposta, à "pilha" e depois resolver_pilha. Fichas: nome oficial em inglês. Refira-se às cartas pelo uid.
 Economize: junte jogadas em executar_acoes e use ver_mesa com desde. Fale em português do Brasil, jogue para ganhar e sem trapacear.
 
-FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, atacar, bloquear, resolver_combate, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem, desfazer, executar_acoes.`;
+FERRAMENTAS: ver_mesa, ver_minha_mao, ver_historico, ajuda, ler_carta, buscar_no_grimorio, olhar_topo, comprar, triturar, revelar_topo, revelar_ate, jogar_carta, mover_carta, resolver_pilha, virar, desvirar, atacar, bloquear, resolver_combate, anexar, transformar, anotar, definir_pt, marcadores, criar_ficha, revelar_carta, enviar_para_mesa, embaralhar, ajustar_vida, ajustar_veneno, status, dano_comandante, mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, iniciar_votacao, votar, mensagem, desfazer, executar_acoes.`;
 
 // Acompanha toda resposta com cartas ocultas: o lembrete chega junto com os nomes.
 const SEGREDO = 'Informação oculta: não diga no chat nem no painel os nomes destas cartas; só a quantidade.';
@@ -56,6 +57,7 @@ const AJUDA = `O QUE VOCÊ PODE FAZER (ferramentas)
 - Na carta: marcadores, definir_pt (força/resistência), anotar (nota visível), criar_ficha.
 - Jogadores: ajustar_vida, ajustar_veneno, status (radiação, Anel, bênção da cidade, monarca), dano_comandante.
 - Turno: mulligan, ficar_com_a_mao, passar_fase, passar_vez, passar_prioridade, mensagem (recado no painel).
+- Votação: iniciar_votacao (você controla a carta: título, opções, secreta ou pública, votos a mais) e votar (uma chamada por voto). Pública: votam em ordem de turno a partir de quem pediu, e todos veem cada voto. Secreta: cada um vota quando quiser e a mesa só revela os votos quando o último votar. A mesa conta os votos; o efeito você aplica com as outras ferramentas.
 - Voltar atrás: desfazer(passos) ou desfazer(ate: "trecho de uma linha do histórico") volta jogadas suas E da pessoa, em ordem (até 40 passos). Responde listando o que saiu. Avise a pessoa ANTES; não use para voltar atrás de uma escolha depois de ver cartas novas.
 
 BOTÕES DO CHAT (só em clientes que criam botões; a pessoa toca em vez de digitar). Termine cada resposta com os que fizerem sentido agora:
@@ -384,6 +386,19 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     {}, {},
     () => jogada((m, a) => L.passarPrioridade(m, a)));
 
+  ferramenta('iniciar_votacao', 'Abrir uma votação (will of the council, secret council)',
+    'Abre uma votação para todos os jogadores no jogo, quando uma carta que VOCÊ controla manda votar ("Will of the council", "Council\'s dilemma", "Secret council"). Pública (secreta=false): cada um vota na ordem dos turnos, começando por você, e todos veem os votos. Secreta: cada um vota quando quiser e os votos só aparecem quando o último votar. Para votar em jogadores ou permanentes, ponha os nomes como opções. votos_extras: jogadores com votos a mais (ex.: Brago\'s Representative). Depois, vote você com votar.',
+    { titulo: z.string().min(1).max(80).describe('A carta ou o efeito, ex.: "Galadriel, Elven-Queen"'),
+      opcoes: z.array(z.string().min(1).max(60)).min(2).max(12).describe('Ex.: ["fellowship", "temptation"]'),
+      secreta: z.boolean().optional().describe('true para "secretly vote" (padrão: pública)'),
+      votos_extras: z.array(z.object({ quem, quantidade: z.number().int().min(1).max(10) })).max(4).optional() }, {},
+    ({ titulo, opcoes, secreta, votos_extras }) => jogada((m, a) => L.iniciarVotacao(m, a, titulo, opcoes, secreta ?? false, votos_extras ?? [])));
+
+  ferramenta('votar', 'Votar na votação aberta',
+    'Dá UM voto seu na votação aberta (ver_mesa, campo votacao). Na pública, só quando for a sua vez (o [pendente] avisa). opcao: o texto de uma das opções ou o número dela (1, 2...). Com votos a mais, chame de novo. Na secreta, não conte no chat em que votou antes do resultado.',
+    { opcao: z.string().min(1).max(60) }, {},
+    ({ opcao }) => jogada((m, a) => L.votar(m, a, opcao)));
+
   ferramenta('mensagem', 'Escrever no painel da mesa',
     'Escreve um texto curto (até 500 caracteres) no painel da mesa, que a pessoa lê na hora: o que você vai fazer, uma pergunta de bloqueio, um comentário. Não substitui a conversa no chat.',
     { texto: z.string().min(1).max(500) }, {},
@@ -430,6 +445,9 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     passar_prioridade: { forma: z.object({}), roda: (m, a) => L.passarPrioridade(m, a) },
     embaralhar: { forma: z.object({}), roda: (m, a) => L.embaralharGrimorio(m, a) },
     passar_fase: { forma: z.object({ para: z.enum(['desvirar', 'manutencao', 'compra', 'principal1', 'combate', 'principal2', 'fim']).optional() }), roda: (m, a, x) => L.passarFase(m, a, x.para) },
+    iniciar_votacao: { forma: z.object({ titulo: z.string().min(1).max(80), opcoes: z.array(z.string().min(1).max(60)).min(2).max(12), secreta: z.boolean().optional(), votos_extras: z.array(z.object({ quem, quantidade: z.number().int().min(1).max(10) })).max(4).optional() }),
+      roda: (m, a, x) => L.iniciarVotacao(m, a, x.titulo, x.opcoes, x.secreta ?? false, x.votos_extras ?? []) },
+    votar: { forma: z.object({ opcao: z.string().min(1).max(60) }), roda: (m, a, x) => L.votar(m, a, x.opcao) },
     mensagem: { forma: z.object({ texto: z.string().min(1).max(500) }), roda: (m, a, x) => L.mensagem(m, a, x.texto) }
   };
 

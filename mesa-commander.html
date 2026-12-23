@@ -270,6 +270,7 @@ code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
   <span class="turno" id="turno">Preparando a partida</span>
   <button data-a="desfazer" id="btDesfazer" class="min">Desfazer</button>
   <button data-a="historico" class="min">Histórico</button>
+  <button data-a="votacao" id="btVotacao" class="min" hidden>Votação</button>
   <button data-a="configIA" class="min">IA</button>
   <button data-a="online" id="btOnline" class="min" title="Partida online: o Claude joga pelo claude.ai">Online</button>
   <button data-a="arquivo" class="min">Salvar / carregar</button>
@@ -718,6 +719,46 @@ const outrosDe = ji => estado.jogadores.slice(1).map((_, k) => (ji + k + 1) % es
 // Próximo jogador que ainda está no jogo (no 1x1, sempre o outro)
 const proximoDe = ji => outrosDe(ji).find(vivo) ?? (ji + 1) % estado.jogadores.length;
 const defensorDe = inst => J(inst.atacaJ) ? inst.atacaJ : proximoDe(estado.vez);
+// ---- Votação (will of the council, council's dilemma, secret council) ----
+// Pública: cada um vota na ordem dos turnos, a partir de quem pediu, e todos veem os votos.
+// Secreta: cada um vota quando quiser; os votos só aparecem quando o último votar.
+// Estas regras são as mesmas do servidor (logica.ts): mudou aqui, mude lá.
+const votosDe = (v, ji) => 1 + (v.extras?.[ji] || 0);
+const votosDados = (v, ji) => v.votos.filter(x => x.ji === ji).length;
+const votacaoTerminou = v => v.ordem.every(i => votosDados(v, i) >= votosDe(v, i));
+const quemPodeVotar = v => { const f = v.ordem.filter(i => votosDados(v, i) < votosDe(v, i)); return v.secreta ? f : f.slice(0, 1); };
+const contagemVotos = v => v.opcoes.map((o, k) => ({ opcao: o, votos: v.votos.filter(x => x.opcao === k).length }));
+function vencedoras(v) { const c = contagemVotos(v), max = Math.max(...c.map(x => x.votos)); return max > 0 ? c.filter(x => x.votos === max).map(x => x.opcao) : []; }
+function textoResultado(v) {
+  const venc = vencedoras(v);
+  return contagemVotos(v).map(x => `${x.opcao} ${x.votos}`).join(', ') + (venc.length > 1 ? ` (empate: ${venc.join(', ')})` : venc.length ? ` (mais votada: ${venc[0]})` : '');
+}
+const textoVotos = v => v.votos.map(x => `${J(x.ji)?.nome}: ${v.opcoes[x.opcao]}`).join('; ');
+const votacaoAberta = () => !!estado.votacao && !votacaoTerminou(estado.votacao);
+// extras: { índice do jogador: votos a mais }
+function abrirVotacao(de, titulo, opcoes, secreta, extras = {}) {
+  const ext = Object.fromEntries(Object.entries(extras).filter(([, q]) => q > 0));
+  estado.votacao = { id: novoUid(), titulo, opcoes, secreta, de, ordem: [de, ...outrosDe(de)].filter(vivo), votos: [], ...(Object.keys(ext).length ? { extras: ext } : {}) };
+}
+// Registra um voto já conferido e, no último, o resultado. Devolve o resultado (ou '' se ainda falta gente).
+function registrarVoto(ji, k) {
+  const v = estado.votacao;
+  v.votos.push({ ji, opcao: k });
+  registrar(v.secreta ? `${J(ji).nome} votou (votação secreta: ${v.titulo})` : `${J(ji).nome} votou em ${v.opcoes[k]} (${v.titulo})`);
+  if (!votacaoTerminou(v)) return '';
+  registrar(`Resultado da votação ${v.titulo}: ${textoResultado(v)}${v.secreta ? ` — votos revelados: ${textoVotos(v)}` : ''}`);
+  return textoResultado(v);
+}
+// O que uma IA enxerga da votação: na secreta, os votos dos outros só depois do fim
+function votacaoParaIA(ji) {
+  const v = estado.votacao; if (!v) return undefined;
+  const fim = votacaoTerminou(v), ver = x => !v.secreta || fim || x.ji === ji;
+  return { titulo: v.titulo, tipo: v.secreta ? 'secreta' : 'pública', pediu: J(v.de).nome, opcoes: v.opcoes,
+    ordem: v.ordem.map(i => J(i).nome + (votosDe(v, i) > 1 ? ` (${votosDe(v, i)} votos)` : '')),
+    votos: v.votos.map(x => ({ jogador: J(x.ji).nome, opcao: ver(x) ? v.opcoes[x.opcao] : '(secreto)' })),
+    ...(fim ? { terminou: true, resultado: contagemVotos(v), maisVotadas: vencedoras(v) }
+      : { faltam: v.ordem.filter(i => votosDados(v, i) < votosDe(v, i)).map(i => J(i).nome), suaVezDeVotar: quemPodeVotar(v).includes(ji) }) };
+}
 // Muda só o CONTROLADOR: a carta lembra o dono e volta às zonas dele ao sair do campo
 function entregarCarta(ji, uid, oi) {
   const campo = J(ji).zonas.campo, inst = campo.splice(campo.findIndex(x => x.uid === uid), 1)[0];
@@ -831,6 +872,7 @@ async function completarLealdade() {
 }
 function render() {
   $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
+  $('#btVotacao').hidden = estado.fase !== 'jogo';
   atualizarStatusOnline();
   if (estado.fase === 'preparacao') { $('#turno').textContent = 'Preparando a partida'; renderPrep(); }
   else {
@@ -842,7 +884,7 @@ function render() {
     const chat = $('.painel-ia .feed'), lendo = chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight > 30 ? chat.scrollTop : null;
     renderMesa();
     if (mx && $('.mao-fixa .cartas')) $('.mao-fixa .cartas').scrollLeft = mx;
-    completarFichas(); completarLealdade();
+    completarFichas(); completarLealdade(); pedirVotosIA();
     { const f = $('.painel-ia .feed'); if (f) f.scrollTop = lendo ?? f.scrollHeight; }
   }
 }
@@ -1077,6 +1119,78 @@ function htmlFaixaPrioridade() {
     <button class="pri" data-a="passarAgora">Sem resposta, passar agora</button></div></section>`;
 }
 
+// Votação aberta (ou o resultado, até alguém fechar)
+function htmlFaixaVotacao() {
+  const v = estado.votacao; if (!v) return '';
+  const fim = votacaoTerminou(v), podem = quemPodeVotar(v), nome = i => esc(J(i)?.nome || '?'), ps = pessoas();
+  // por esta tela votam as pessoas (só a deste aparelho, se ele é de uma pessoa); as IAs votam sozinhas
+  const votaAqui = i => J(i).controle !== 'ia' && (!ps.includes(ui.eu) || ui.eu === i || !ps.includes(i));
+  const linhas = v.ordem.map(i => {
+    const dados = v.votos.filter(x => x.ji === i);
+    const ja = !dados.length ? '' : !v.secreta || fim ? `<span>${dados.map(x => esc(v.opcoes[x.opcao])).join(', ')}</span>` : `<span class="sutil">✓ votou${dados.length > 1 ? ` (${dados.length})` : ''}</span>`;
+    let acao = '';
+    if (!fim && podem.includes(i)) {
+      if (votaAqui(i)) acao = v.opcoes.map((o, k) => `<button class="min" data-a="votar" data-j="${i}" data-k="${k}">${esc(o)}</button>`).join('');
+      else if (J(i).controle !== 'ia') acao = '<span class="sutil">votando…</span>';
+      else if (viaDe(J(i)) === 'conector') acao = '<span class="sutil">vota pelo conector: diga “Vote” na conversa dela</span>';
+      else acao = ia.rodando && ia.ji === i ? '<span class="sutil">votando…</span>' : `<button class="min" data-a="pedirVoto" data-j="${i}">Pedir o voto</button>`;
+    } else if (!fim && votosDados(v, i) < votosDe(v, i)) acao = '<span class="sutil">espera a vez</span>';
+    return `<div class="linha-d"><b>${nome(i)}${votosDe(v, i) > 1 ? ` · ${votosDe(v, i)} votos` : ''}</b>${ja}${acao}</div>`;
+  }).join('');
+  const como = fim ? '' : v.secreta ? 'Cada um vota quando quiser; os votos aparecem quando o último votar.' : `Votam em ordem, a partir de ${nome(v.de)}, e todos veem os votos.`;
+  return `<section class="faixa" aria-label="Votação"><div class="linha-d"><b>Votação ${v.secreta ? 'secreta' : 'pública'}: ${esc(v.titulo)}</b><span class="sutil">${como}</span></div>${linhas}
+    ${fim ? `<div class="linha-d"><b>Resultado: ${esc(textoResultado(v))}</b><span class="sutil">${nome(v.de)} aplica o efeito.</span><button data-a="fecharVotacao">Fechar</button></div>`
+      : '<div class="linha-d"><span class="sutil" style="margin-right:auto">Opções: ' + v.opcoes.map(esc).join(' · ') + '</span><button class="min" data-a="cancelarVotacao">Cancelar votação</button></div>'}</section>`;
+}
+// Abrir uma votação: a carta, quem a controla (começa votando), pública ou secreta, opções e votos a mais
+function modalVotacao() {
+  if (votacaoAberta()) { mostrarAviso('Já há uma votação aberta: espere terminar ou cancele.'); return; }
+  const vivos = estado.jogadores.map((_, i) => i).filter(vivo);
+  abrirModal(`<h3><span>Votação</span>${btFechar}</h3>
+    <p class="sutil">Para cartas como Galadriel, Elven-Queen (“Will of the council”) ou Elrond of the White Council (“Secret council”). A mesa recolhe e conta os votos; quem controla a carta aplica o efeito.</p>
+    <div class="form">
+      <label style="grid-column:1/-1">Carta ou efeito <input id="votTitulo" maxlength="80" placeholder="Galadriel, Elven-Queen"></label>
+      <label>Quem controla a carta <select id="votDe">${vivos.map(i => `<option value="${i}" ${i === estado.vez ? 'selected' : ''}>${esc(J(i).nome)}</option>`).join('')}</select></label>
+      <label>Tipo <select id="votTipo"><option value="publica">Pública: em ordem, todos veem</option><option value="secreta">Secreta: revelada no fim</option></select></label>
+      <label style="grid-column:1/-1">Opções, uma por linha <textarea id="votOpcoes" rows="3" placeholder="fellowship&#10;temptation"></textarea></label>
+    </div>
+    <div class="acoes"><button class="min" data-a="votOpcoesJog">Usar os jogadores como opções</button></div>
+    <details><summary class="sutil">Votos a mais (Brago's Representative, Grudge Keeper…)</summary>
+      <div class="form">${vivos.map(i => `<label>${esc(J(i).nome)} <input type="number" min="0" max="10" value="0" data-extra="${i}"></label>`).join('')}</div></details>
+    <p class="mau" id="votErro" role="alert"></p>
+    <div class="acoes"><button class="pri" data-a="iniciarVotacao">Abrir votação</button></div>`);
+  $('#votTitulo').focus();
+}
+// IA pelo conector não sabe sozinha que é a vez dela de votar: a pessoa avisa na conversa
+function avisarVotoConector() {
+  const v = estado.votacao; if (!v) return;
+  if (votacaoTerminou(v)) { if (viaDe(J(v.de)) === 'conector') mostrarAviso(`A votação terminou. Diga a ${J(v.de).nome}, na conversa dela, que aplique o resultado.`); return; }
+  const con = quemPodeVotar(v).filter(i => viaDe(J(i)) === 'conector');
+  if (con.length) mostrarAviso(`${con.map(i => J(i).nome).join(' e ')} ${con.length > 1 ? 'votam' : 'vota'} pelo conector: diga “Vote” na conversa ${con.length > 1 ? 'de cada uma' : 'dela'}${porVaga().length > 1 ? ` (endereço terminado em ${con.map(i => '/j' + (i + 1)).join(', ')})` : ''}.`);
+}
+// As IAs pela chave votam sozinhas: a mesa chama cada uma uma vez quando ela pode votar,
+// e chama quem pediu a votação quando ela termina, para aplicar o efeito.
+const votosPedidos = new Set();
+function pedirVotoIA(ji, forcar = false) {
+  const v = estado.votacao;
+  if (!v || votacaoTerminou(v) || !quemPodeVotar(v).includes(ji) || !ehIAdaChave(ji) || !chaveDe(motorDe(ji)) || ia.rodando) return false;
+  const k = `${v.id}|${v.votos.length}|${ji}`;
+  if (votosPedidos.has(k) && !forcar) return false;
+  votosPedidos.add(k);
+  const n = votosDe(v, ji) - votosDados(v, ji);
+  setTimeout(() => rodarIA(ji, { texto: `Votação ${v.secreta ? 'secreta' : 'pública'}: ${v.titulo}, pedida por ${J(v.de).nome}. Opções: ${v.opcoes.join(', ')}. Leia a carta se precisar, decida e vote com a ferramenta votar${n > 1 ? ` (você tem ${n} votos: chame votar uma vez para cada)` : ''}. Depois chame encerrar.` }), 400);
+  return true;
+}
+function pedirVotosIA() {
+  const v = estado.votacao;
+  if (!v || estado.fase !== 'jogo' || ia.rodando) return;
+  if (!votacaoTerminou(v)) { quemPodeVotar(v).some(i => pedirVotoIA(i)); return; }
+  const k = `${v.id}|fim`;
+  if (votosPedidos.has(k) || !ehIAdaChave(v.de) || !chaveDe(motorDe(v.de))) return;
+  votosPedidos.add(k);
+  setTimeout(() => rodarIA(v.de, { texto: `A votação ${v.titulo} terminou: ${textoResultado(v)}${v.secreta ? `. Votos: ${textoVotos(v)}` : ''}. Aplique agora o efeito da carta conforme o resultado.` }), 400);
+}
+
 // ---- Mesa de 3 ou 4: layouts Foco (uma mesa grande e as outras em miniatura) e Grade 2x2 ----
 // Pessoas com a mão na tela (a IA e a "mão oculta" não contam)
 const pessoas = () => estado.jogadores.map((_, i) => i).filter(i => J(i).controle !== 'ia' && !J(i).maoOculta);
@@ -1145,7 +1259,7 @@ function renderMesaGrande() {
     : `<div class="foco-mesas"><div class="cel">${htmlJogador(focoAtual(), { mesa: true, compacto: telaEstreita.matches })}</div><nav class="lado" aria-label="Mesas dos jogadores">${estado.jogadores.map((_, i) => htmlMini(i)).join('')}</nav></div>`;
   // se uma IA espera uma resposta, o painel sobe para o topo: com a mesa grande, ficaria fora da tela
   const painel = htmlPaineisIA();
-  $('#app').innerHTML = `<div class="mesa-jogo grande">${htmlBarraMesa()}${htmlFaixaMulligan()}${htmlFaixaPrioridade()}${htmlFaixaCombate()}${ia.pergunta ? painel : ''}${htmlPilhaJogo()}
+  $('#app').innerHTML = `<div class="mesa-jogo grande">${htmlBarraMesa()}${htmlFaixaMulligan()}${htmlFaixaPrioridade()}${htmlFaixaCombate()}${htmlFaixaVotacao()}${ia.pergunta ? painel : ''}${htmlPilhaJogo()}
     ${mesas}${ia.pergunta ? '' : painel}${htmlMaoFixa()}</div>`;
 }
 function renderMesa() {
@@ -1153,7 +1267,7 @@ function renderMesa() {
   // Oponentes em cima, o jogador 1 (você) embaixo, como numa mesa real
   const ordem = estado.jogadores.map((_, i) => i).slice(1).concat(0);
   const blocos = ordem.map(htmlJogador);
-  blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaCombate(), htmlPaineisIA(), htmlPilhaJogo());
+  blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaCombate(), htmlFaixaVotacao(), htmlPaineisIA(), htmlPilhaJogo());
   $('#app').innerHTML = `<div class="mesa-jogo">${blocos.join('')}
     <div class="acoes" style="justify-content:center"><button data-a="fase" style="flex:0 1 200px">Próxima etapa</button><button class="pri" data-a="passar" style="flex:0 1 260px"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button></div></div>`;
 }
@@ -1542,6 +1656,7 @@ function estadoParaIA(ji) {
       atacante: { uid: x.uid, nome: nomeDe(x), ...(ptDe(x) ? { pt: ptDe(x) } : {}) }, ...(grande ? { ataca: J(defensorDe(x)).nome } : {}),
       bloqueadaPor: estado.jogadores.flatMap(j => j.zonas.campo).filter(y => y.bloqueia === x.uid).map(y => ({ uid: y.uid, nome: nomeDe(y), ...(ptDe(y) ? { pt: ptDe(y) } : {}) }))
     })) } : {}),
+    ...(estado.votacao ? { votacao: votacaoParaIA(ji) } : {}),
     ultimosEventos: estado.log.slice(0, 10).map(l => l.replace(/^\d\d:\d\d · /, ''))
   });
 }
@@ -1568,6 +1683,8 @@ Segredo: nunca escreva nas frases do painel os nomes das cartas da sua mão ou d
 Planejamento: em cada turno, leia o texto das cartas da sua mão e da mesa e pense neste turno e no próximo: mana e terrenos disponíveis, cores exigidas, curva de mana, terrenos que ainda pode jogar, combos e ameaças do oponente. Escolha a ordem de jogadas que prepara o melhor próximo turno (ex.: com uma criatura {G}{G}, e Montanha e duas Florestas na mão, jogue uma Floresta já). No painel diga só o plano geral, sem citar o que não for jogado.
 
 Protocolo: (1) a mesa que você recebe é a verdade; no começo de cada ação relevante confira vez, etapa, prioridade, vida, campo, pilha e combate, e depois de cada resolução olhe a mesa de novo. (2) Só diga que fez algo depois do resultado da ferramenta. (3) A mesa não aplica regras, mana, gatilhos nem dano marcado: resolva você mesmo, um a um, os gatilhos de entrar, atacar, bloquear, dano e morte, e conte o que fez. (4) Combate, em ordem: atacantes e bloqueios, força e resistência com marcadores, respostas antes do dano, dano nos jogadores (ajustar_vida; dano_comandante separado) e nas criaturas (anotar "dano N"), letal, indestrutível, atropelar, toque mortífero, vínculo com a vida, gatilhos do dano (comprar etc.), mortes (mover_carta), e confira a mesa antes de seguir. (5) Fim de turno: efeitos até o fim do turno, gatilhos pendentes, descarte até 7, só então passar a vez. (6) Se a pessoa fez algo a que você responderia, diga isso e peça que ela use o botão Desfazer até aquele ponto, para você responder; não responda "atrasado" como se nada tivesse acontecido.
+
+Votação ("Will of the council", "Council's dilemma", "Secret council"): quando uma carta SUA manda votar, abra com iniciar_votacao (pública: todos votam em ordem a partir de você e veem os votos; secreta: os votos só aparecem no fim) e vote com votar. Se faltar alguém votar, chame encerrar sem passar a vez: a mesa chama você de novo com o resultado, para aplicar o efeito. Quando a mesa pedir o seu voto, vote com votar e encerre. Na secreta, não diga em que votou antes do resultado.
 
 Jogue para ganhar, com boas jogadas e sem trapacear. Fale em português do Brasil e seja breve: antes de cada grupo de ações, escreva uma frase dizendo o que vai fazer, em linguagem de mesa. Termine sempre chamando encerrar.`;
 
@@ -1620,13 +1737,17 @@ const ferramentasIA = () => {
   ferramenta('transformar', 'Vira uma carta de duas faces sua, no campo, para a outra face.', { uid: tUid }),
   ferramenta('embaralhar', 'Embaralha o seu grimório.'),
   ferramenta('mulligan', 'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. Depois mande para o fundo, com mover_carta, uma carta para cada mulligan feito além do primeiro (no Commander o primeiro é grátis).'),
+  ferramenta('iniciar_votacao', 'Abre uma votação para todos os jogadores no jogo, quando uma carta que VOCÊ controla manda votar ("Will of the council", "Council\'s dilemma", "Secret council"). Para votar em jogadores ou permanentes, ponha os nomes como opções. votos_extras: jogadores com votos a mais (lista vazia se ninguém tem).',
+    { titulo: { type: 'string', description: 'A carta ou o efeito' }, opcoes: { type: 'array', items: { type: 'string' }, description: '2 a 12 opções' }, secreta: { type: 'boolean' },
+      votos_extras: { type: 'array', items: objeto({ jogador: tJog, quantidade: { type: 'integer' } }) } }),
+  ...(votacaoAberta() ? [ferramenta('votar', `Dá UM voto seu na votação aberta (${estado.votacao.titulo}). Na pública, só na sua vez. Com votos a mais, chame de novo.`, { opcao: { type: 'string', enum: estado.votacao.opcoes } })] : []),
   ferramenta('perguntar_jogador', 'Pergunta algo ao oponente e espera a resposta dele (bloqueios, escolhas que são dele, se ele responde a uma mágica sua). A resposta volta junto com a mesa atualizada.', { pergunta: { type: 'string' } }),
   ferramenta('encerrar', 'Termina a sua sequência de ações. passar_vez = true só quando é a sua vez e você terminou o turno inteiro.',
     { resumo: { type: 'string', description: 'Uma ou duas frases para o oponente.' }, passar_vez: { type: 'boolean' } })
   ];
 };
 // Ferramentas que mudam a mesa (aparecem no painel como ação)
-const MUTANTES_IA = new Set(['comprar', 'mover_carta', 'virar_carta', 'atacar', 'bloquear', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'revelar_carta', 'enviar_para_mesa', 'anexar', 'status', 'transformar', 'embaralhar', 'mulligan']);
+const MUTANTES_IA = new Set(['iniciar_votacao', 'votar', 'comprar', 'mover_carta', 'virar_carta', 'atacar', 'bloquear', 'desvirar_tudo', 'ajustar_contador', 'dano_de_comandante', 'marcador', 'criar_ficha', 'revelar_carta', 'enviar_para_mesa', 'anexar', 'status', 'transformar', 'embaralhar', 'mulligan']);
 
 function acharEmQualquer(uid) {
   for (let i = 0; i < estado.jogadores.length; i++) {
@@ -1798,6 +1919,35 @@ async function executarFerramenta(ji, nome, ent) {
     case 'mulligan':
       agir(() => { eu.zonas.grimorio.push(...eu.zonas.mao); eu.zonas.mao = []; embaralhar(eu.zonas.grimorio); comprar(ji, 7); }, `${eu.nome} fez mulligan`);
       return ok(`Nova mão: ${JSON.stringify(eu.zonas.mao.map(x => cartaParaIA(eu, x, true)))}`);
+    case 'iniciar_votacao': {
+      if (votacaoAberta()) return erro(`Já há uma votação aberta (${estado.votacao.titulo}).`);
+      const titulo = String(ent.titulo || '').trim().slice(0, 80);
+      const opcoes = [...new Set((ent.opcoes || []).map(o => String(o).trim().slice(0, 60)).filter(Boolean))];
+      if (!titulo || opcoes.length < 2 || opcoes.length > 12) return erro('Diga o título e de 2 a 12 opções diferentes.');
+      const extras = {};
+      for (const x of ent.votos_extras || []) { const i = qual(x.jogador); extras[i] = (extras[i] || 0) + limitar(x.quantidade, 0, 10); }
+      agir(() => abrirVotacao(ji, titulo, opcoes, !!ent.secreta, extras), `${eu.nome} pediu votação ${ent.secreta ? 'secreta' : 'pública'}: ${titulo} — opções: ${opcoes.join(', ')}`);
+      avisarVotoConector();
+      const v = estado.votacao;
+      return ok(`Votação aberta. Votam ${v.secreta ? 'em qualquer ordem' : 'nesta ordem'}: ${v.ordem.map(i => J(i).nome).join(', ')}. Vote agora com votar.`);
+    }
+    case 'votar': {
+      const v = estado.votacao;
+      if (!v || votacaoTerminou(v)) return erro('Não há votação aberta.');
+      if (!quemPodeVotar(v).includes(ji)) return erro(v.ordem.includes(ji) && votosDados(v, ji) < votosDe(v, ji) ? `Ainda não é a sua vez de votar: agora vota ${J(quemPodeVotar(v)[0]).nome}.` : 'Você não tem votos nesta votação (ou já deu todos).');
+      const k = v.opcoes.indexOf(ent.opcao);
+      if (k < 0) return erro(`Opção inválida. Opções: ${v.opcoes.join(', ')}.`);
+      let fim = '';
+      agir(() => { fim = registrarVoto(ji, k); });
+      if (fim) {
+        if (v.de === ji) votosPedidos.add(`${v.id}|fim`); // já recebe o resultado aqui
+        else avisarVotoConector();
+        return ok(`Voto registrado. A votação terminou: ${fim}.${v.secreta ? ` Votos: ${textoVotos(v)}.` : ''} ${v.de === ji ? 'Aplique agora o efeito da carta conforme o resultado.' : `Quem pediu (${J(v.de).nome}) aplica o efeito.`}`);
+      }
+      avisarVotoConector();
+      const resta = votosDe(v, ji) - votosDados(v, ji);
+      return ok(`Voto registrado.${resta ? ` Você ainda tem ${resta} voto(s): chame votar de novo.` : ` Faltam votar: ${v.ordem.filter(i => votosDados(v, i) < votosDe(v, i)).map(i => J(i).nome).join(', ')}. Chame encerrar sem passar a vez${v.de === ji ? ': a mesa chama você de novo com o resultado' : ''}.`}`);
+    }
     case 'perguntar_jogador': {
       const resp = await esperarResposta(String(ent.pergunta || ''));
       if (resp === null) return { texto: 'O oponente parou a IA.', fim: true };
@@ -2706,6 +2856,28 @@ const acoes = {
   },
   desfazer: () => { if (!pilhaDesfazer.length || iaAgindo()) return; estado = JSON.parse(pilhaDesfazer.pop()); salvar(); fecharModal(); render(); },
   historico: modalHistorico,
+  votacao: modalVotacao,
+  votOpcoesJog: () => { $('#votOpcoes').value = estado.jogadores.filter((_, i) => vivo(i)).map(j => j.nome).join('\n'); },
+  iniciarVotacao: () => {
+    const titulo = $('#votTitulo').value.trim().slice(0, 80);
+    const opcoes = [...new Set($('#votOpcoes').value.split('\n').map(s => s.trim().slice(0, 60)).filter(Boolean))];
+    if (!titulo) { $('#votErro').textContent = 'Diga a carta ou o efeito.'; return; }
+    if (opcoes.length < 2 || opcoes.length > 12) { $('#votErro').textContent = 'Ponha de 2 a 12 opções diferentes, uma por linha.'; return; }
+    const de = +$('#votDe').value, secreta = $('#votTipo').value === 'secreta', extras = {};
+    document.querySelectorAll('[data-extra]').forEach(el => { const q = limitar(el.value, 0, 10); if (q) extras[el.dataset.extra] = q; });
+    fecharModal();
+    agir(() => abrirVotacao(de, titulo, opcoes, secreta, extras), `${J(de).nome} pediu votação ${secreta ? 'secreta' : 'pública'}: ${titulo} — opções: ${opcoes.join(', ')}`);
+    avisarVotoConector();
+  },
+  votar: d => {
+    const v = estado.votacao, ji = +d.j, k = +d.k;
+    if (!v || votacaoTerminou(v) || !quemPodeVotar(v).includes(ji) || v.opcoes[k] === undefined) return;
+    agir(() => registrarVoto(ji, k));
+    avisarVotoConector();
+  },
+  pedirVoto: d => { if (!pedirVotoIA(+d.j, true)) mostrarAviso(ia.rodando ? 'Espere a IA que está jogando terminar.' : 'Essa IA precisa da chave da API configurada (botão IA).'); },
+  cancelarVotacao: () => agir(() => { estado.votacao = null; }, 'Votação cancelada'),
+  fecharVotacao: () => agir(() => { estado.votacao = null; }),
   arquivo: modalArquivo,
   copiar: () => { const t = $('#codigo'); t.select(); navigator.clipboard?.writeText(t.value).then(() => { $('#msgArq').textContent = 'Código copiado.'; }).catch(() => { $('#msgArq').textContent = 'Selecionei o código: copie com Ctrl+C.'; }); },
   importar: () => {

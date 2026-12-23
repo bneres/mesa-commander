@@ -4,7 +4,7 @@
 // Quem chama (o Durable Object) trabalha numa cópia do estado e só grava se
 // nada lançar erro, então uma jogada inválida nunca deixa a mesa pela metade.
 
-import type { Ator, CartaInfo, Estado, Ficha, Inst, ItemPilha, Jogador, Mesa, ZonaNome } from './tipos';
+import type { Votacao, Ator, CartaInfo, Estado, Ficha, Inst, ItemPilha, Jogador, Mesa, ZonaNome } from './tipos';
 
 // Erro "esperado": a jogada não pode ser feita. A mensagem volta ao Claude.
 export class ErroJogo extends Error {}
@@ -156,6 +156,9 @@ export function pendencias(m: Mesa, ji: number): string {
   if (e.fase !== 'jogo') return 'a partida não está em jogo.';
   const p: string[] = [];
   const quem = quemEOponente(e, ji);
+  const v = e.votacao;
+  if (v && !votacaoTerminou(v) && quemPodeVotar(v).includes(ji)) p.push(`votação ${v.secreta ? 'secreta' : 'pública'} "${v.titulo}": vote agora com votar (opções: ${v.opcoes.join(', ')})`);
+  else if (v && !votacaoTerminou(v) && v.ordem.includes(ji) && votosDados(v, ji) < votosDe(v, ji)) p.push(`votação "${v.titulo}": espere a sua vez de votar (agora vota ${e.jogadores[quemPodeVotar(v)[0]]?.nome})`);
   if (e.prioridade?.para === ji) p.push(`${mesaGrande(e) ? e.jogadores[e.prioridade.de].nome : quem} passou a vez e espera você: responda se quiser e chame passar_prioridade`);
   const pilha = e.pilha ?? [];
   if (pilha.length) p.push(`pilha com ${pilha.length} item(ns): responda ou resolva (resolver_pilha)`);
@@ -373,6 +376,7 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     desdeSuaUltimaJogada: desdeUltimaJogada(estado, ji),
     pendente: pendencias(m, ji),
     ...(combate(m).length ? { combate: combate(m) } : {}),
+    ...(estado.votacao ? { votacao: visaoVotacao(m, ji) } : {}),
     ...(estado.decisaoMao?.includes('pendente') ? { decisaoDaMao: { voce: estado.decisaoMao[ji], ...(grande ? { outros: Object.fromEntries(outros.map(i => [estado.jogadores[i].nome, estado.decisaoMao![i]])) } : { oponente: estado.decisaoMao[oi] }) } } : {}),
     ...(estado.prioridade ? { prioridade: estado.prioridade.para === ji
       ? `${estado.jogadores[estado.prioridade.de].nome} passou a vez e espera a sua resposta: jogue o que quiser (instantâneas) e depois chame passar_prioridade.`
@@ -914,6 +918,102 @@ export function definirPT(m: Mesa, ator: Ator, uid: string, base?: string, modif
   return `${nomeDe(m, a.inst)} agora está com P/R ${pt || '(sem valor)'}.`;
 }
 
+/* ---------- Votação ---------- */
+// Estas regras são as mesmas da mesa (mesa-commander.html): mudou aqui, mude lá.
+export const votosDe = (v: Votacao, ji: number) => 1 + (v.extras?.[ji] ?? 0);
+export const votosDados = (v: Votacao, ji: number) => v.votos.filter(x => x.ji === ji).length;
+export const votacaoTerminou = (v: Votacao) => v.ordem.every(i => votosDados(v, i) >= votosDe(v, i));
+// Na pública, só um vota por vez (o primeiro da ordem que ainda tem voto); na secreta, todos que ainda têm.
+export const quemPodeVotar = (v: Votacao) => {
+  const faltam = v.ordem.filter(i => votosDados(v, i) < votosDe(v, i));
+  return v.secreta ? faltam : faltam.slice(0, 1);
+};
+export const contagemVotos = (v: Votacao) => v.opcoes.map((o, k) => ({ opcao: o, votos: v.votos.filter(x => x.opcao === k).length }));
+export function vencedoras(v: Votacao) {
+  const c = contagemVotos(v), max = Math.max(...c.map(x => x.votos));
+  return max > 0 ? c.filter(x => x.votos === max).map(x => x.opcao) : [];
+}
+const textoContagem = (v: Votacao) => contagemVotos(v).map(x => `${x.opcao} ${x.votos}`).join(', ');
+const textoVotos = (e: Estado, v: Votacao) => v.votos.map(x => `${e.jogadores[x.ji]?.nome}: ${v.opcoes[x.opcao]}`).join('; ');
+export function textoResultado(e: Estado, v: Votacao) {
+  const venc = vencedoras(v);
+  return `${textoContagem(v)}${venc.length > 1 ? ` (empate: ${venc.join(', ')})` : venc.length ? ` (mais votada: ${venc[0]})` : ''}`;
+}
+const MAX_OPCOES = 12;
+
+export function iniciarVotacao(m: Mesa, ator: Ator, titulo: string, opcoes: string[], secreta = false, extras: Array<{ quem: string; quantidade: number }> = []) {
+  const { estado } = m;
+  if (estado.votacao && !votacaoTerminou(estado.votacao)) throw new ErroJogo(`Já há uma votação aberta (${estado.votacao.titulo}). Espere terminar ou peça para a pessoa cancelá-la na mesa.`);
+  const t = String(titulo ?? '').trim().slice(0, 80);
+  if (!t) throw new ErroJogo('Diga o que está sendo votado (o nome da carta ou do efeito).');
+  const ops = [...new Set(opcoes.map(o => String(o ?? '').trim().slice(0, 60)).filter(Boolean))];
+  if (ops.length < 2 || ops.length > MAX_OPCOES) throw new ErroJogo(`A votação precisa de 2 a ${MAX_OPCOES} opções diferentes.`);
+  const n = estado.jogadores.length;
+  const ordem = estado.jogadores.map((_, k) => (ator.ji + k) % n).filter(i => !derrotado(estado.jogadores[i]));
+  const ext: Record<string, number> = {};
+  for (const x of extras) {
+    const i = qualJogador(estado, ator.ji, x.quem);
+    const q = limitar(x.quantidade, 0, 10);
+    if (q) ext[i] = (ext[i] ?? 0) + q;
+  }
+  estado.votacao = { id: novoUid(), titulo: t, opcoes: ops, secreta: !!secreta, de: ator.ji, ordem, votos: [], ...(Object.keys(ext).length ? { extras: ext } : {}) };
+  const quem = Object.entries(ext).map(([i, q]) => `${estado.jogadores[+i].nome} +${q}`).join(', ');
+  registrar(estado, ator.autor, `pediu votação ${secreta ? 'secreta' : 'pública'}: ${t} — opções: ${ops.join(', ')}${quem ? ` (votos a mais: ${quem})` : ''}`);
+  const v = estado.votacao;
+  return `Votação ${secreta ? 'secreta' : 'pública'} aberta: ${t}. Votam, ${secreta ? 'em qualquer ordem' : 'nesta ordem'}: ${ordem.map(i => `${estado.jogadores[i].nome}${votosDe(v, i) > 1 ? ` (${votosDe(v, i)} votos)` : ''}`).join(', ')}.`
+    + (quemPodeVotar(v).includes(ator.ji) ? ' Comece votando com votar.' : '');
+}
+
+// Aceita o número da opção (1, 2...) ou o texto (sem diferenciar maiúsculas e acentos; um trecho que só caiba numa).
+function acharOpcao(v: Votacao, texto: string): number {
+  const q = norm(String(texto ?? '').trim());
+  const lista = v.opcoes.map((o, k) => `${k + 1}. ${o}`).join('; ');
+  if (/^\d+$/.test(q) && v.opcoes[+q - 1] !== undefined && !v.opcoes.some(o => norm(o) === q)) return +q - 1;
+  const exata = v.opcoes.findIndex(o => norm(o) === q);
+  if (exata >= 0) return exata;
+  const parecidas = v.opcoes.map((o, k) => (q && norm(o).includes(q) ? k : -1)).filter(k => k >= 0);
+  if (parecidas.length === 1) return parecidas[0];
+  throw new ErroJogo(`Opção "${texto}" não encontrada. Opções: ${lista}.`);
+}
+
+export function votar(m: Mesa, ator: Ator, opcao: string) {
+  const { estado } = m, v = estado.votacao;
+  if (!v || votacaoTerminou(v)) throw new ErroJogo('Não há votação aberta.');
+  const eu = estado.jogadores[ator.ji].nome;
+  if (!v.ordem.includes(ator.ji)) throw new ErroJogo(`${eu} não participa desta votação.`);
+  if (votosDados(v, ator.ji) >= votosDe(v, ator.ji)) throw new ErroJogo('Você já deu todos os seus votos nesta votação.');
+  const podem = quemPodeVotar(v);
+  if (!podem.includes(ator.ji)) throw new ErroJogo(`Ainda não é a sua vez de votar: a votação é pública e agora vota ${estado.jogadores[podem[0]].nome}.`);
+  const k = acharOpcao(v, opcao);
+  v.votos.push({ ji: ator.ji, opcao: k });
+  registrar(estado, ator.autor, v.secreta ? `votou (votação secreta: ${v.titulo})` : `votou em ${v.opcoes[k]} (${v.titulo})`);
+  const resta = votosDe(v, ator.ji) - votosDados(v, ator.ji);
+  if (votacaoTerminou(v)) {
+    registrar(estado, 'Votação', `resultado de ${v.titulo}: ${textoResultado(estado, v)}${v.secreta ? ` — votos revelados: ${textoVotos(estado, v)}` : ''}`);
+    return `Voto registrado (${v.opcoes[k]}). A votação terminou: ${textoResultado(estado, v)}.${v.secreta ? ` Votos: ${textoVotos(estado, v)}.` : ''} Quem pediu a votação (${estado.jogadores[v.de].nome}) aplica o efeito da carta conforme o resultado.`;
+  }
+  const prox = quemPodeVotar(v);
+  return `Voto registrado (${v.opcoes[k]}).${resta ? ` Você ainda tem ${resta} voto(s): chame votar de novo.` : ''}` + (v.secreta ? ` Faltam votar: ${prox.map(i => estado.jogadores[i].nome).join(', ')}.` : resta ? '' : ` Agora vota ${estado.jogadores[prox[0]].nome}.`);
+}
+
+// O que um jogador enxerga da votação: na secreta, os votos dos outros só depois do fim.
+export function visaoVotacao(m: Mesa, ji: number) {
+  const { estado } = m, v = estado.votacao;
+  if (!v) return undefined;
+  const nome = (i: number) => estado.jogadores[i]?.nome;
+  const fim = votacaoTerminou(v), podem = quemPodeVotar(v);
+  const mostrar = !v.secreta || fim;
+  return {
+    titulo: v.titulo, tipo: v.secreta ? 'secreta' : 'pública', pediu: nome(v.de),
+    opcoes: v.opcoes, ordem: v.ordem.map(i => `${nome(i)}${votosDe(v, i) > 1 ? ` (${votosDe(v, i)} votos)` : ''}`),
+    votos: mostrar ? v.votos.map(x => ({ jogador: nome(x.ji), opcao: v.opcoes[x.opcao] }))
+      : v.votos.map(x => (x.ji === ji ? { jogador: nome(x.ji), opcao: v.opcoes[x.opcao] } : { jogador: nome(x.ji), opcao: '(secreto)' })),
+    ...(fim ? { terminou: true, resultado: contagemVotos(v), maisVotadas: vencedoras(v) }
+      : { faltam: v.ordem.filter(i => votosDados(v, i) < votosDe(v, i)).map(nome), suaVezDeVotar: podem.includes(ji),
+          ...(v.ordem.includes(ji) ? { seusVotosRestantes: votosDe(v, ji) - votosDados(v, ji) } : {}) })
+  };
+}
+
 export function mensagem(m: Mesa, ator: Ator, texto: string) {
   const t = String(texto ?? '').trim().slice(0, 500);
   if (!t) throw new ErroJogo('A mensagem está vazia.');
@@ -949,6 +1049,12 @@ export function validarEstado(e: unknown): string {
   if (x.pilha !== undefined && !Array.isArray(x.pilha)) return 'pilha inválida';
   if (x.mensagens !== undefined && !Array.isArray(x.mensagens)) return 'mensagens inválidas';
   if (x.decisaoMao !== undefined && !Array.isArray(x.decisaoMao)) return 'decisaoMao inválida';
+  if (x.votacao) {
+    const v = x.votacao;
+    if (typeof v.titulo !== 'string' || !Array.isArray(v.opcoes) || !Array.isArray(v.ordem) || !Array.isArray(v.votos)
+      || v.opcoes.some(o => typeof o !== 'string') || v.ordem.some(i => !x.jogadores![i])
+      || v.votos.some(y => !y || !x.jogadores![y.ji] || v.opcoes[y.opcao] === undefined)) return 'votacao inválida';
+  }
   return '';
 }
 

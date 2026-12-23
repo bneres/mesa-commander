@@ -46,6 +46,8 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Status.** Cada jogador tem contadores de veneno, radiação e "Anel te tenta" (0 a 4), e botões de bênção da cidade e monarca (👑, só um jogador por vez). A mesa só registra; os efeitos você aplica. O Claude usa a ferramenta `status`.
 
+**Votação.** Para cartas como Galadriel, Elven-Queen ("Will of the council") ou Elrond of the White Council ("Secret council"), toque em **Votação** no topo. Diga a carta, quem a controla, as opções (uma por linha, ou toque em "Usar os jogadores como opções") e, se houver, os votos a mais de cada jogador. Na votação **pública**, cada um vota na ordem dos turnos, começando por quem controla a carta, e todos veem os votos. Na **secreta**, cada um vota quando quiser: a mesa mostra só "✓ votou" e revela tudo quando o último votar. A faixa da votação mostra o resultado e os empates, e o Histórico guarda cada voto (na secreta, só na revelação). Quem controla a carta aplica o efeito. As IAs pela chave são chamadas sozinhas para votar. Para uma IA pelo conector, a mesa avisa que é hora de dizer "Vote" na conversa dela. As IAs também podem abrir uma votação com as próprias cartas (`iniciar_votacao` e `votar`).
+
 **Equipar e auras.** No detalhe de uma carta do campo, "Equipar / anexar" prende a carta a outra permanente (sua ou do oponente); ela aparece junto da carta que a recebe. Se a carta que recebe sair do campo, o anexo é solto. O Claude usa a ferramenta `anexar`.
 
 ## Jogar contra a IA

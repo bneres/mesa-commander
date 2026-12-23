@@ -73,6 +73,21 @@ export interface Mensagem {
   em: number; // milissegundos desde 1970
 }
 
+// Votação (will of the council, council's dilemma, secret council). Na pública cada um vota na
+// ordem dos turnos, a partir de quem pediu, e todos veem os votos; na secreta cada um vota quando
+// quiser e os votos só aparecem quando o último votar. Depois de terminar, fica na mesa até alguém
+// fechar ou pedir outra.
+export interface Votacao {
+  id?: string; // muda a cada votação (a mesa usa para chamar cada IA uma vez só)
+  titulo: string; // a carta ou o efeito
+  opcoes: string[];
+  secreta: boolean;
+  de: number; // quem pediu (o controlador da carta)
+  ordem: number[]; // quem vota, na ordem
+  extras?: Record<string, number>; // votos a mais: índice do jogador -> quantidade
+  votos: Array<{ ji: number; opcao: number }>; // na ordem em que foram dados (opcao = índice em opcoes)
+}
+
 export interface Estado {
   versao: 1;
   fase: 'preparacao' | 'jogo';
@@ -88,6 +103,7 @@ export interface Estado {
   decisaoMao?: Array<'pendente' | 'ficou'>; // etapa de mulligan: uma decisão por jogador
   // `de` passou a vez e espera `para` responder; `fila` são os que respondem depois dele, na ordem
   prioridade?: { de: number; para: number; fila?: number[] } | null;
+  votacao?: Votacao | null;
 }
 
 // Dados de uma carta do Scryfall, no formato enxuto da mesa.
