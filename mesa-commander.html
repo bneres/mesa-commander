@@ -81,6 +81,16 @@ header .turno b{color:var(--ouro);font-weight:600}
 .acoes button{flex:1 1 auto;font-size:13px;min-height:36px;padding:4px 8px}
 
 .campo{display:grid;gap:8px;align-content:start}
+/* Arte do comandante no fundo do playmat; com parceiros, cada um ocupa uma parte igual */
+.com-arte{position:relative;isolation:isolate}
+.campo.com-arte{padding:14px 8px 8px;border-radius:10px}
+.arte-cmd{position:absolute;inset:0;z-index:-1;display:flex;overflow:hidden;border-radius:inherit;pointer-events:none}
+.arte-cmd i{flex:1 1 0;min-width:0;background:center 25%/cover no-repeat}
+.arte-cmd::after{content:"";position:absolute;inset:0;background:#0c1915;opacity:.5}
+.mini .arte-cmd::after{opacity:.72}
+.com-arte .zona{border-color:#e9f1ee66}
+.com-arte .zona>.rot{border-radius:99px}
+.com-arte .vazio{color:var(--ink);text-shadow:0 1px 3px #000}
 .zona{position:relative;border:1px dashed var(--linha);border-radius:10px;padding:8px;min-height:calc(var(--ch) + 18px)}
 .zona>.rot{position:absolute;top:-9px;left:10px;background:var(--mesa);padding:0 6px;font-size:12px;color:var(--ink2)}
 .topo{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
@@ -115,6 +125,10 @@ body.arrastando,body.arrastando *{cursor:grabbing!important}
 .faixa{background:var(--painel);border:1px solid var(--ouro);border-radius:14px;padding:12px;display:grid;gap:8px}
 .faixa .linha-d{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .faixa .linha-d b{margin-right:auto}
+/* votação: o estado e os botões de voto ficam ao lado do nome, não no canto oposto da tela */
+.faixa.votacao .linha-d b{margin-right:4px}
+.faixa.votacao .agora{border-left:3px solid var(--ouro);padding-left:8px}
+.faixa.votacao .agora button{min-height:36px;padding:4px 16px}
 .ataque-tag{position:absolute;top:3px;left:3px;max-width:94%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;font-weight:700;background:#b3261e;color:#fff;border-radius:4px;padding:1px 4px;z-index:2}
 .ataque-tag.blq{background:#1d5fa8}
 .anexo-tag,.rev-tag{position:absolute;bottom:3px;left:3px;font-size:9px;background:#000b;border-radius:4px;padding:1px 4px;color:var(--ouro)}
@@ -996,6 +1010,13 @@ function htmlPilha(ji, zona, rotulo) {
 }
 
 // opc.mesa: só a mesa, com a mão de costas; opc.compacto: marcadores e botões recolhidos (grade e tela estreita)
+// A arte sai do endereço da própria imagem da carta (normal → art_crop), então vale também para partidas já começadas.
+// Só aceita o endereço de imagens do Scryfall: o estado da mesa online vem de fora e entra num estilo.
+function htmlArteComandante(jog) {
+  const artes = jog.comandantes.map(id => cache.cartas[id]?.img || '')
+    .filter(u => /^https:\/\/cards\.scryfall\.io\/normal\/[\w\/.-]+(\?\d+)?$/.test(u)).map(u => u.replace('/normal/', '/art_crop/'));
+  return artes.length ? `<span class="arte-cmd" aria-hidden="true">${artes.map(u => `<i style="background-image:url('${u}')"></i>`).join('')}</span>` : '';
+}
 function htmlJogador(ji, opc = {}) {
   const jog = J(ji);
   const der = derrotado(jog);
@@ -1015,6 +1036,7 @@ function htmlJogador(ji, opc = {}) {
   };
   const lista = (arr, vazio) => arr.length ? arr.map(cartaComAnexos).join('') : `<span class="vazio">${vazio}</span>`;
   const maoQtd = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
+  const arte = htmlArteComandante(jog);
   return `<section class="jog ${estado.vez === ji ? 'ativo' : ''} ${der && mesaGrande() ? 'fora' : ''} ${opc.compacto ? 'compacto' : ''}" aria-label="Mesa de ${esc(jog.nome)}">
     <div class="info">
       <div class="nome"><span>${esc(jog.nome)}${estado.monarca === ji ? ' <span title="Monarca" aria-label="Monarca">👑</span>' : ''}${jog.bencao ? ' <span title="Bênção da cidade" aria-label="Bênção da cidade">🏙️</span>' : ''}</span>${der ? `<span class="selo">${der}</span>` : ''}${opc.compacto && ui.layout === 'grade' ? `<button class="min" data-a="focar" data-j="${ji}">Focar</button>` : ''}</div>
@@ -1040,7 +1062,7 @@ function htmlJogador(ji, opc = {}) {
         ${jog.maoOculta ? '' : `<button data-a="scry" data-j="${ji}">Vidência (scry)</button><button data-a="topo" data-j="${ji}">Triturar / revelar topo</button><button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
       </div>${opc.compacto ? '</details>' : ''}
     </div>
-    <div class="campo">
+    <div class="campo${arte ? ' com-arte' : ''}">${arte}
       <div class="topo">
         <div class="zona" data-dz="comando" data-dj="${ji}"><span class="rot">Comando</span><div class="cartas">${jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join('') || '<span class="vazio">Vazia</span>'}</div></div>
         <div class="zona" data-dz="campo" data-dj="${ji}"><span class="rot">Campo de batalha</span><div class="cartas">${lista(naoTerrenos, 'Nenhuma permanente')}</div></div>
@@ -1136,15 +1158,15 @@ function htmlFaixaVotacao() {
     const ja = !dados.length ? '' : !v.secreta || fim ? `<span>${dados.map(x => esc(v.opcoes[x.opcao])).join(', ')}</span>` : `<span class="sutil">✓ votou${dados.length > 1 ? ` (${dados.length})` : ''}</span>`;
     let acao = '';
     if (!fim && podem.includes(i)) {
-      if (votaAqui(i)) acao = v.opcoes.map((o, k) => `<button class="min" data-a="votar" data-j="${i}" data-k="${k}">${esc(o)}</button>`).join('');
+      if (votaAqui(i)) acao = '<span class="sutil">vote:</span>' + v.opcoes.map((o, k) => `<button class="pri" data-a="votar" data-j="${i}" data-k="${k}">${esc(o)}</button>`).join('');
       else if (J(i).controle !== 'ia') acao = '<span class="sutil">votando…</span>';
       else if (viaDe(J(i)) === 'conector') acao = '<span class="sutil">vota pelo conector: diga “Vote” na conversa dela</span>';
       else acao = ia.rodando && ia.ji === i ? '<span class="sutil">votando…</span>' : `<button class="min" data-a="pedirVoto" data-j="${i}">Pedir o voto</button>`;
-    } else if (!fim && votosDados(v, i) < votosDe(v, i)) acao = '<span class="sutil">espera a vez</span>';
-    return `<div class="linha-d"><b>${nome(i)}${votosDe(v, i) > 1 ? ` · ${votosDe(v, i)} votos` : ''}</b>${ja}${acao}</div>`;
+    } else if (!fim && votosDados(v, i) < votosDe(v, i)) acao = `<span class="sutil">espera a vez (agora vota ${nome(podem[0])})</span>`;
+    return `<div class="linha-d${!fim && podem.includes(i) ? ' agora' : ''}"><b>${nome(i)}${votosDe(v, i) > 1 ? ` · ${votosDe(v, i)} votos` : ''}</b>${ja}${acao}</div>`;
   }).join('');
   const como = fim ? '' : v.secreta ? 'Cada um vota quando quiser; os votos aparecem quando o último votar.' : `Votam em ordem, a partir de ${nome(v.de)}, e todos veem os votos.`;
-  return `<section class="faixa" aria-label="Votação"><div class="linha-d"><b>Votação ${v.secreta ? 'secreta' : 'pública'}: ${esc(v.titulo)}</b><span class="sutil">${como}</span></div>${linhas}
+  return `<section class="faixa votacao" aria-label="Votação"><div class="linha-d"><b>Votação ${v.secreta ? 'secreta' : 'pública'}: ${esc(v.titulo)}</b><span class="sutil">${como}</span></div>${linhas}
     ${fim ? `<div class="linha-d"><b>Resultado: ${esc(textoResultado(v))}</b><span class="sutil">${nome(v.de)} aplica o efeito.</span><button data-a="fecharVotacao">Fechar</button></div>`
       : '<div class="linha-d"><span class="sutil" style="margin-right:auto">Opções: ' + v.opcoes.map(esc).join(' · ') + '</span><button class="min" data-a="cancelarVotacao">Cancelar votação</button></div>'}</section>`;
 }
@@ -1235,12 +1257,13 @@ function htmlMini(ji) {
   const jog = J(ji), der = derrotado(jog), foco = focoAtual() === ji;
   const naoTer = jog.zonas.campo.filter(x => !ehTerreno(x)), ter = jog.zonas.campo.length - naoTer.length;
   const mao = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
+  const arte = htmlArteComandante(jog);
   const cartinha = x => {
     const f = x.ficha ? fichaFace(x) : null, c = cartaDe(x);
     const img = f ? (f.imgP || f.img) : (x.verso ? c?.imgVerso : c?.imgP);
     return `<span class="mc ${x.virada ? 'virada' : ''} ${x.atacando ? 'ataca' : ''}">${img ? `<img src="${esc(img)}" alt="" loading="lazy" draggable="false">` : `<i>${esc(nomeDe(x))}</i>`}</span>`;
   };
-  return `<button class="mini ${estado.vez === ji ? 'ativo' : ''} ${foco ? 'em-foco' : ''} ${der ? 'fora' : ''}" data-a="focar" data-j="${ji}" data-dz="campo" data-dj="${ji}" aria-pressed="${foco}" aria-label="Ver a mesa de ${esc(jog.nome)}">
+  return `<button class="mini ${arte ? 'com-arte' : ''} ${estado.vez === ji ? 'ativo' : ''} ${foco ? 'em-foco' : ''} ${der ? 'fora' : ''}" data-a="focar" data-j="${ji}" data-dz="campo" data-dj="${ji}" aria-pressed="${foco}" aria-label="Ver a mesa de ${esc(jog.nome)}">${arte}
     <span class="mini-cab"><b>${esc(jog.nome)}${estado.monarca === ji ? ' 👑' : ''}</b><span class="mini-vida num">${jog.vida}</span></span>
     <span class="mini-info">${der ? `<span class="selo">${der}</span>` : `${estado.vez === ji ? '<span class="na-vez">jogando</span> · ' : ''}mão ${mao} · ${ter} terreno${ter === 1 ? '' : 's'}${jog.veneno ? ` · veneno ${jog.veneno}` : ''}`}</span>
     <span class="mini-campo">${naoTer.map(cartinha).join('') || '<span class="vazio">campo vazio</span>'}</span></button>`;
