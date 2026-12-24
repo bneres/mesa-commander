@@ -92,7 +92,7 @@ Em vez da chave da API, o Claude pode jogar pela sua assinatura do claude.ai, co
 
 Com a partida online, a mesa se atualiza sozinha quando o Claude joga, em qualquer aparelho, e mostra a pilha, a etapa do turno e as mensagens dele no painel. Sem servidor configurado, tudo continua funcionando só neste aparelho, como antes. O passo a passo completo (conta na Cloudflare, `npm install`, `npx wrangler login`, `npx wrangler deploy` e como adicionar o conector) está em [`servidor/README.md`](servidor/README.md).
 
-O endereço do servidor e o segredo da partida ficam só no navegador, separados da partida: não vão no código de **Salvar / carregar**.
+O endereço do servidor já vem preenchido na janela **Online**; para usar outro, troque ali (ou mude `SERVIDOR_PADRAO` na página). O endereço escolhido e o segredo da partida ficam só no navegador, separados da partida: não vão no código de **Salvar / carregar**.
 
 ## Salvar a partida
 

@@ -2328,12 +2328,15 @@ function guardarCamposIA() {
 // não entram no estado da partida nem no código copiado em "Salvar / carregar".
 const CHAVE_SERVIDOR = 'mesaCommander.servidor.v1';
 const SEGREDO_OK = /^[A-Za-z0-9_-]{32,128}$/;
+// Já vem preenchido na janela Online; quem tiver outro servidor troca o endereço ali
+const SERVIDOR_PADRAO = 'https://mesa-commander.horde-magic-bneres.workers.dev';
 // revisao = última versão do servidor que esta mesa conhece; sujo = há mudança local ainda não enviada
-let cfgSrv = { url: '', segredo: '', revisao: 0, sujo: false };
+let cfgSrv = { url: SERVIDOR_PADRAO, segredo: '', revisao: 0, sujo: false };
 const sync = { ativo: false, enviando: false, status: 'desligado', es: null, poll: null, tEnvio: null, tRetry: null, erros: 0, enviadas: new Set(), tAviso: null, limparCartas: false };
 
 function lerCfgSrv() {
   try { const c = JSON.parse(localStorage.getItem(CHAVE_SERVIDOR) || 'null'); if (c) cfgSrv = { ...cfgSrv, ...c }; } catch (_) {}
+  cfgSrv.url ||= SERVIDOR_PADRAO;
 }
 function salvarCfgSrv() { try { localStorage.setItem(CHAVE_SERVIDOR, JSON.stringify(cfgSrv)); } catch (_) {} }
 
