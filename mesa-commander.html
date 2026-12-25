@@ -154,6 +154,15 @@ body.arrastando,body.arrastando *{cursor:grabbing!important}
 .fundo{position:fixed;inset:0;background:#000b;z-index:50;display:grid;place-items:center;padding:12px}
 .modal{background:#10221d;border:1px solid var(--linha);border-radius:14px;max-width:min(860px,100%);width:100%;max-height:calc(100vh - 24px);overflow:auto;padding:16px;display:grid;gap:12px}
 .modal h3{margin:0;font:600 24px/1.1 "Barlow Condensed";display:flex;justify-content:space-between;gap:10px;align-items:start}
+/* Carrossel: passar para a carta vizinha sem fechar a janela (deslizando, nos botões ou nas setas do teclado) */
+.modal.desliza{touch-action:pan-y pinch-zoom;overflow-x:hidden;align-content:start}
+.carr{position:sticky;top:-16px;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#10221d;margin:-16px -16px 0;padding:8px 16px}
+.carr button{min-width:64px;min-height:44px;font-size:24px;line-height:1}
+.carr span{font-size:13px;color:var(--ink2);text-align:center}
+.det.entra-dir{animation:entra-dir .18s ease-out}
+.det.entra-esq{animation:entra-esq .18s ease-out}
+@keyframes entra-dir{from{transform:translateX(60px);opacity:.2}}
+@keyframes entra-esq{from{transform:translateX(-60px);opacity:.2}}
 .det{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px}
 .det img{width:100%;border-radius:14px;display:block}
 .det .ct{position:relative;aspect-ratio:63/88;font-size:15px}
@@ -259,6 +268,7 @@ code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
   :root{--cw:58px}
   .det{grid-template-columns:1fr}
   .det img{max-width:300px;margin:auto}
+  .modal.desliza{min-height:calc(100dvh - 24px)}
   .topo{grid-template-columns:1fr}
   .mao .carta{--cw:84px}
 }
@@ -275,7 +285,7 @@ code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
   .mini-info{font-size:11px;line-height:1.2}
   .mao-fixa .mao .carta{--cw:68px;--ch:95px}
 }
-@media(prefers-reduced-motion:reduce){.carta{transition:none}}
+@media(prefers-reduced-motion:reduce){.carta{transition:none}.det.entra-dir,.det.entra-esq{animation:none}}
 </style>
 </head>
 <body>
@@ -1009,7 +1019,6 @@ function htmlPilha(ji, zona, rotulo) {
   return `<button class="pilha" data-a="pilha" data-j="${ji}" data-z="${zona}" aria-label="${rotulo}">${topo}<span>${rotulo} <span class="q">${qtd}</span></span></button>`;
 }
 
-// opc.mesa: só a mesa, com a mão de costas; opc.compacto: marcadores e botões recolhidos (grade e tela estreita)
 // A arte sai do endereço da própria imagem da carta (normal → art_crop), então vale também para partidas já começadas.
 // Só aceita o endereço de imagens do Scryfall: o estado da mesa online vem de fora e entra num estilo.
 function htmlArteComandante(jog) {
@@ -1017,6 +1026,7 @@ function htmlArteComandante(jog) {
     .filter(u => /^https:\/\/cards\.scryfall\.io\/normal\/[\w\/.-]+(\?\d+)?$/.test(u)).map(u => u.replace('/normal/', '/art_crop/'));
   return artes.length ? `<span class="arte-cmd" aria-hidden="true">${artes.map(u => `<i style="background-image:url('${u}')"></i>`).join('')}</span>` : '';
 }
+// opc.mesa: só a mesa, com a mão de costas; opc.compacto: marcadores e botões recolhidos (grade e tela estreita)
 function htmlJogador(ji, opc = {}) {
   const jog = J(ji);
   const der = derrotado(jog);
@@ -1091,6 +1101,8 @@ function modalAmpliar(ji, uid, voltar) {
       <div style="display:grid;gap:12px;align-content:start">${info}
         ${(c?.link || fi?.link || '').startsWith('https://') ? `<a href="${esc(c?.link || fi.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
       </div></div>`);
+  const uids = () => ((voltar === 'scry' ? scry : voltar === 'topo' ? topoRev : reveladasAte)?.uids || []);
+  porCarrossel(() => uids().filter(u => voltar === 'ate' ? acharInst(J(ji), u) : acharInst(J(ji), u)?.zona === 'grimorio').map(u => ({ j: ji, u })), uid, '', (j, u) => modalAmpliar(j, u, voltar));
 }
 
 // Detalhe de uma carta que está na pilha: imagem grande, texto, alvo e os destinos para resolver
@@ -1110,6 +1122,7 @@ function modalCartaPilha(uid) {
         <div class="grupo"><span class="t">Resolver: levar para</span><div class="acoes">${botoes.map(([d, r]) => `<button data-a="resolverPilha" data-u="${esc(p.uid)}" data-d="${d}">${r}</button>`).join('')}</div></div>
         ${(c?.link || '').startsWith('https://') ? `<a href="${esc(c.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
       </div></div>`);
+  porCarrossel(() => (estado.pilha || []).map(x => ({ j: x.dono, u: x.uid })), uid, 'Pilha', (j, u) => modalCartaPilha(u));
 }
 
 // A pilha: mágicas e habilidades esperando para resolver (o Claude coloca as dele pelo conector)
@@ -1302,8 +1315,43 @@ function renderMesa() {
 }
 
 /* ---------- 7. Modais ---------- */
-function abrirModal(html) { $('#modal').innerHTML = `<div class="fundo" data-a="fecharFundo"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`; }
-function fecharModal() { $('#modal').innerHTML = ''; }
+function abrirModal(html) { carr = null; $('#modal').innerHTML = `<div class="fundo" data-a="fecharFundo"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`; }
+function fecharModal() { carr = null; $('#modal').innerHTML = ''; }
+
+// Carrossel da janela de carta. lista() é refeita a cada passo, porque a mesa muda com a janela aberta (IA, partida online).
+let carr = null; // { lista: () => [{ j, u }], u, i, abrir: (j, u) => void }
+let buscaVista = []; // cartas que a busca no grimório mostrava, em ordem alfabética (a ordem do grimório não pode vazar)
+function porCarrossel(lista, u, rotulo, abrir) {
+  const itens = lista(), i = itens.findIndex(x => x.u === u), m = $('#modal .modal');
+  if (!m || i < 0 || itens.length < 2) return;
+  carr = { lista, u, i, abrir };
+  m.classList.add('desliza');
+  m.insertAdjacentHTML('afterbegin', `<div class="carr"><button data-a="passarCarta" data-d="-1" aria-label="Carta anterior">‹</button><span aria-live="polite">${rotulo ? esc(rotulo) + ' · ' : ''}${i + 1} de ${itens.length}</span><button data-a="passarCarta" data-d="1" aria-label="Próxima carta">›</button></div>`);
+  // já deixa as imagens vizinhas carregadas
+  [i - 1, i + 1].forEach(k => { const v = itens[(k + itens.length) % itens.length], inst = instQualquer(v.j, v.u); const f = inst?.ficha ? fichaFace(inst) : null, c = inst && cartaDe(inst);
+    const img = f ? f.img : inst?.verso && c?.imgVerso ? c.imgVerso : c?.img; if (img) new Image().src = img; });
+}
+const instQualquer = (j, u) => acharInst(J(j), u)?.inst || (estado.pilha || []).find(x => x.uid === u);
+function passarCarta(d) {
+  if (!carr) return;
+  const { lista, u, i, abrir } = carr, itens = lista(), n = itens.length; if (!n) return;
+  const k = itens.findIndex(x => x.u === u);
+  // a carta aberta saiu da zona enquanto isso: a seguinte ocupou o lugar dela
+  const alvo = itens[((k >= 0 ? k + d : d > 0 ? i : i - 1) + n) % n];
+  abrir(alvo.j, alvo.u);
+  $('#modal .det')?.classList.add(d > 0 ? 'entra-dir' : 'entra-esq');
+}
+// Vizinhas de uma carta, na ordem em que aparecem na tela. Na mão, no campo e no comando a lista sai das cartas
+// desenhadas na mesa: assim só entram as que a pessoa já pode ver (da mão de um oponente, só as reveladas).
+function vizinhasDe(ji, uid, zona) {
+  if (['cemiterio', 'exilio'].includes(zona)) return [...J(ji).zonas[zona]].reverse().map(x => ({ j: ji, u: x.uid }));
+  if (zona === 'grimorio') return buscaVista.filter(x => acharInst(J(x.j), x.u)?.zona === 'grimorio');
+  const listas = [...document.querySelectorAll('#app .carta[data-a="ver"][data-u]')].filter(el => el.dataset.u === uid).map(el => {
+    const caixa = zona === 'campo' ? el.closest('.campo') : el.closest('.zona, .mao');
+    return caixa ? [...caixa.querySelectorAll((zona === 'campo' ? '[data-dz="campo"] ' : '') + '.carta[data-a="ver"][data-u]')].map(x => ({ j: +x.dataset.j, u: x.dataset.u })) : [];
+  });
+  return listas.sort((a, b) => b.length - a.length)[0] || []; // a mão da pessoa pode aparecer duas vezes: vale a completa
+}
 const btFechar = '<button class="min" data-a="fechar" aria-label="Fechar">Fechar</button>';
 
 // Cartas do campo de um jogador que podem receber esta: nem ela mesma, nem quem está anexado nela
@@ -1374,6 +1422,8 @@ function htmlFaixaCombate() {
 function modalCarta(ji, uid) {
   const jog = J(ji); const a = acharInst(jog, uid); if (!a) return fecharModal();
   const { inst, zona } = a; const c = cartaDe(inst);
+  const naBusca = [...document.querySelectorAll('#resBusca [data-a="ver"]')].map(x => ({ j: +x.dataset.j, u: x.dataset.u }));
+  if (naBusca.length) buscaVista = naBusca;
   const destinos = ['campo', 'pilha', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo'].filter(d => d !== zona);
   const ehCmd = !inst.ficha && J(donoIdx(ji, inst)).comandantes.includes(inst.carta);
   if (ehCmd && zona !== 'comando') destinos.unshift('comando');
@@ -1402,6 +1452,7 @@ function modalCarta(ji, uid) {
         ${(c?.link || inst.ficha?.link || '').startsWith('https://') ? `<a href="${esc(c?.link || inst.ficha.link)}" target="_blank" rel="noopener" class="sutil" style="color:var(--ouro)">Ver no Scryfall</a>` : ''}
       </div>
     </div>`);
+  porCarrossel(() => vizinhasDe(ji, uid, zona), uid, ZONAS[zona], modalCarta);
 }
 
 function modalPilha(ji, zona) {
@@ -2829,6 +2880,7 @@ const acoes = {
     reveladasAte = { ji, uids: reveladas.map(x => x.uid), achadas: new Set(achadas.map(x => x.uid)), faltou: achadas.length < quer ? `Só achei ${achadas.length} de ${quer}: o grimório acabou.` : '' };
     modalReveladasAte();
   },
+  passarCarta: d => passarCarta(+d.d),
   ampliar: d => modalAmpliar(+d.j, d.u, d.v),
   voltarAmpliar: d => {
     if (d.v === 'scry' && scry) modalScryCartas();
@@ -3050,6 +3102,7 @@ document.addEventListener('change', ev => {
 });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') fecharModal();
+  if (carr && ['ArrowLeft', 'ArrowRight'].includes(ev.key) && !ev.target.closest?.('input,select,textarea')) { ev.preventDefault(); passarCarta(ev.key === 'ArrowRight' ? 1 : -1); return; }
   if (ev.key === 'Enter' && !ev.shiftKey && ev.target.dataset?.ia === 'msg') {
     ev.preventDefault(); ia.rascunho = ev.target.value; ia.alvo = +ev.target.dataset.j; acoes.enviarIA({ j: ev.target.dataset.j });
   } else if (ev.key === 'Enter' && !ev.shiftKey && ev.target.id === 'respIA') {
@@ -3165,6 +3218,29 @@ document.addEventListener('pointerup', ev => {
 document.addEventListener('pointercancel', ev => { if (arr && ev.pointerId === arr.id) encerrarArrasto(); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && arr?.ativo) { suprimirClique = true; setTimeout(() => { suprimirClique = false; }, 80); encerrarArrasto(); } });
 document.addEventListener('touchmove', ev => { if (arr?.ativo) ev.preventDefault(); }, { passive: false });
+// Deslizar o dedo na janela da carta passa para a vizinha. A rolagem vertical fica com o navegador (touch-action: pan-y).
+let desl = null; // { id, x0, y0, dx, ativo }
+document.addEventListener('pointerdown', ev => {
+  if (desl || !carr || ev.pointerType === 'mouse' || !ev.isPrimary || !ev.target.closest('.modal.desliza') || ev.target.closest('input,select,textarea')) return;
+  desl = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, dx: 0, ativo: false };
+});
+document.addEventListener('pointermove', ev => {
+  if (!desl || ev.pointerId !== desl.id) return;
+  desl.dx = ev.clientX - desl.x0;
+  if (!desl.ativo && Math.abs(desl.dx) > 10 && Math.abs(desl.dx) > Math.abs(ev.clientY - desl.y0)) desl.ativo = true;
+  const det = $('#modal .det');
+  if (desl.ativo && det) { det.style.transform = `translateX(${desl.dx}px)`; det.style.opacity = Math.max(.3, 1 - Math.abs(desl.dx) / 400); }
+});
+function fimDeslize(ev, passa) {
+  if (!desl || ev.pointerId !== desl.id) return;
+  const { ativo, dx } = desl; desl = null; if (!ativo) return;
+  const det = $('#modal .det'); if (det) { det.style.transform = ''; det.style.opacity = ''; }
+  if (!passa) return;
+  suprimirClique = true; setTimeout(() => { suprimirClique = false; }, 80); // o dedo pode ter começado em cima de um botão
+  if (Math.abs(dx) > 45) passarCarta(dx < 0 ? 1 : -1);
+}
+document.addEventListener('pointerup', ev => fimDeslize(ev, true));
+document.addEventListener('pointercancel', ev => fimDeslize(ev, false));
 document.addEventListener('contextmenu', ev => { if (arr?.ativo || (arr?.toque && ev.target.closest('.carta'))) ev.preventDefault(); });
 document.addEventListener('click', ev => { if (suprimirClique) { ev.stopPropagation(); ev.preventDefault(); suprimirClique = false; } }, true);
 
