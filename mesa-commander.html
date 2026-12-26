@@ -285,6 +285,100 @@ code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
   .mini-info{font-size:11px;line-height:1.2}
   .mao-fixa .mao .carta{--cw:68px;--ch:95px}
 }
+
+/* Celular: a mesa cabe numa tela só. Oponentes em cima, campo no meio (só ele rola), mão e controles
+   perto do polegar; contadores, ações e configurações ficam em gavetas que sobem de baixo. */
+body.cel-jogo{overflow:hidden}
+.cel-jogo>header{display:none}
+.cel-jogo #avisoOnline{position:fixed;top:0;left:0;right:0;z-index:60;margin:8px}
+.cel-mesa{--cw:74px;--ch:103px;height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto auto;
+  grid-template-areas:"topo" "status" "avisos" "campo" "mao" "barra"}
+.cel-topo{grid-area:topo;display:flex;gap:6px;padding:6px 8px 0}
+.cel-op{flex:1 1 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:4px;text-align:left;padding:3px 8px;min-height:48px;background:var(--mesa)}
+.cel-op b{font:600 16px/1.1 "Barlow Condensed";overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cel-op .num{font-size:26px;font-weight:700;line-height:1;grid-row:1/3;grid-column:2}
+.cel-op small{font-size:12px;line-height:1.2;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cel-op.vez{border-color:var(--ouro)}
+.cel-op.foco{background:var(--linha);border-color:var(--ink)}
+.cel-op.fora{opacity:.55}
+.cel-menu{position:relative;flex:none;width:44px;padding:0;font-size:22px;line-height:1}
+.cel-menu.alerta::after{content:"";position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:50%;background:var(--perigo)}
+.cel-status{grid-area:status;display:flex;align-items:center;gap:8px;padding:4px 10px;font:500 16px/1.15 "Barlow Condensed";color:var(--ink2)}
+.cel-status span{flex:1}
+.cel-status b{color:var(--ouro);font-weight:600}
+.cel-status button{font-family:Barlow,sans-serif}
+.cel-avisos{grid-area:avisos;display:grid;gap:6px;padding:0 8px;max-height:40vh;max-height:40dvh;overflow:auto}
+.cel-avisos .faixa,.cel-avisos .painel-ia{padding:8px 10px;border-radius:10px}
+.cel-avisos .pilha-jogo .cab .sutil{display:none}
+.cel-avisos .pilha-jogo .cab b{margin-right:auto}
+.cel-avisos .pilha-jogo .cartas{flex-wrap:nowrap;overflow-x:auto}
+.cel-avisos .item-pilha{flex:0 0 150px}
+.cel-msg{display:flex;gap:4px}
+.cel-msg button{background:var(--mesa2)}
+.cel-msg button:first-child{flex:1;text-align:left;font-size:14px;line-height:1.3}
+.cel-msg button:first-child span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cel-area{grid-area:campo;min-height:0;overflow:hidden}
+.cel-campo{height:100%;grid-auto-rows:max-content;overflow-y:auto;overscroll-behavior:contain;padding:8px;display:grid;gap:10px;align-content:start}
+.cel-campo{padding-top:14px}
+.cel-quem{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cel-quem b{font:600 18px/1.1 "Barlow Condensed";margin-right:auto;text-shadow:0 1px 3px #000}
+.cel-quem button{min-height:40px}
+.cel-campo .topo{grid-template-columns:minmax(0,1fr) auto}
+.cel-campo .topo .zona:last-child{max-width:calc(var(--cw)*2 + 24px)}
+.cel-campo .zona{padding-top:16px}
+.cel-campo .girar{width:30px;height:30px;font-size:16px}
+.cel-campo .girar::after{content:"";position:absolute;inset:-6px}
+.igual{position:relative;flex:none}
+.igual>.carta{box-shadow:4px 4px 0 -1px #0c1915,4px 4px 0 0 #a9c2ba88,0 2px 6px #0008}
+.igual>.qt{position:absolute;right:-2px;top:-6px;z-index:3;background:var(--ink);color:#0c1915;font:700 15px/1 "Barlow Condensed";border-radius:99px;padding:4px 7px;pointer-events:none}
+.cel-pilhas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cel-pilhas .pilha{display:block;min-height:40px;background:#0c1915cc;border:1px solid var(--linha);border-radius:8px;font-size:13px}
+.cel-mao{grid-area:mao;background:var(--painel);border-top:1px solid var(--linha);padding:2px 8px 4px}
+.cel-mao.vez{border-top-color:var(--ouro)}
+.cel-mao .cab-mao button{min-height:36px}
+.cel-mao .abre{flex:1;background:none;border-color:transparent;text-align:left;padding:0 4px;font:600 16px/1.1 "Barlow Condensed"}
+.cel-mao .mao{border:0;padding:0;background:none}
+.cel-mao .mao .carta{--cw:72px;--ch:101px}
+.cel-mao .passe{padding:8px}
+.cel-barra{grid-area:barra;display:grid;grid-template-columns:72px 58px minmax(0,1fr) 68px;gap:6px;padding:6px 8px 10px;background:var(--painel)}
+.cel-barra button{min-height:56px;padding:2px 4px;font-size:13px;line-height:1.15}
+.cel-barra .num{display:block;font-size:28px;font-weight:700;line-height:1}
+.cel-barra .passo{font-size:16px;font-weight:600}
+.gaveta-fundo{position:fixed;inset:0;z-index:40;background:#000a;display:flex;align-items:flex-end}
+.gaveta{width:100%;max-height:82vh;max-height:82dvh;overflow:auto;overscroll-behavior:contain;background:#10221d;border-top:2px solid var(--ouro);border-radius:14px 14px 0 0;padding:12px;display:grid;gap:10px;align-content:start}
+.gaveta:focus{outline:none}
+.gaveta h3{margin:0;font:600 20px/1.1 "Barlow Condensed";display:flex;justify-content:space-between;align-items:center;gap:8px}
+.gaveta h3 button{min-height:44px}
+.gaveta .vida button{min-height:52px;min-width:56px;font-size:18px}
+.gaveta .vida .bt{display:flex}
+.gaveta .linhas{font-size:15px;gap:6px}
+.gaveta .linha button{min-height:44px;min-width:48px;font-size:18px}
+.gaveta .linha .num{font-size:22px;min-width:32px}
+.gaveta .acoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gaveta .acoes button{min-height:48px;font-size:15px}
+.gaveta .painel-ia{border:0;padding:0;background:none}
+.gaveta .painel-ia .cab b{display:none}
+.gaveta .feed{max-height:42vh}
+.gaveta label{display:flex;gap:8px;align-items:center;min-height:44px}
+.gaveta label input{width:22px;height:22px}
+/* deitado: controles na coluna da direita, para o campo ficar com a altura */
+@media(min-width:560px) and (max-height:480px){
+  .cel-mesa{--cw:54px;--ch:75px;grid-template-columns:minmax(0,1fr) 136px;grid-template-rows:auto auto minmax(0,1fr) auto;
+    grid-template-areas:"topo lado" "avisos lado" "campo lado" "mao lado"}
+  .cel-op{min-height:40px}
+  .cel-menu{min-height:40px}
+  .cel-status{grid-area:lado;align-self:start;flex-direction:column;align-items:stretch;gap:2px;font-size:14px;padding:6px 8px 0}
+  .cel-status button{min-height:32px}
+  .cel-barra{grid-area:lado;align-self:end;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cel-barra .passo,.cel-barra .passa{grid-column:1/-1}
+  .cel-barra .passa{min-height:44px}
+  .cel-mao{display:flex;gap:6px;align-items:center}
+  .cel-mao .cab-mao{flex:none;max-width:96px}
+  .cel-mao>.mao{flex:1}
+  .cel-mao .mao .carta{--cw:54px;--ch:75px}
+  .gaveta-fundo{justify-content:flex-end;align-items:stretch}
+  .gaveta{width:min(420px,70vw);max-height:none;border-top:0;border-left:2px solid var(--ouro);border-radius:0}
+}
 @media(prefers-reduced-motion:reduce){.carta{transition:none}.det.entra-dir,.det.entra-esq{animation:none}}
 </style>
 </head>
@@ -853,7 +947,7 @@ function derrotado(jog) {
 // aqui, uma vez por ficha, e completa tipo, texto e imagem.
 // Preferências de tela que não fazem parte da partida
 const ui = { feedAberto: true, layout: 'foco', seguir: false, eu: null, maoAberta: true, // estes ficam guardados neste aparelho
-  foco: null, vezVista: null, maoEscolhida: null, maoVista: null, mais: new Set() };  // estes valem só enquanto a página está aberta
+  foco: null, vezVista: null, maoEscolhida: null, maoVista: null, mais: new Set(), gaveta: null, falaVista: undefined };  // estes valem só enquanto a página está aberta
 const CHAVE_TELA = 'mesaCommander.tela.v1';
 try { const t = JSON.parse(localStorage.getItem(CHAVE_TELA) || '{}'); for (const k of ['layout', 'seguir', 'eu', 'maoAberta']) if (t[k] !== undefined) ui[k] = t[k]; } catch (_) {}
 function salvarTela() { try { localStorage.setItem(CHAVE_TELA, JSON.stringify({ layout: ui.layout, seguir: ui.seguir, eu: ui.eu, maoAberta: ui.maoAberta })); } catch (_) {} }
@@ -901,6 +995,7 @@ async function completarLealdade() {
   if (mudou) salvar();
 }
 function render() {
+  document.body.classList.toggle('cel-jogo', celular());
   $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
   $('#btVotacao').hidden = estado.fase !== 'jogo';
   atualizarStatusOnline();
@@ -912,7 +1007,11 @@ function render() {
     const mx = $('.mao-fixa .cartas')?.scrollLeft || 0;
     // quem rolou o chat para ler mensagens antigas fica onde estava; senão, vai para a mais nova
     const chat = $('.painel-ia .feed'), lendo = chat && chat.scrollHeight - chat.scrollTop - chat.clientHeight > 30 ? chat.scrollTop : null;
+    const rolagem = ['.cel-campo', '.gaveta', '.cel-avisos'].map(q => [q, $(q)?.dataset.k, $(q)?.scrollTop || 0]), mc = $('.cel-mao .cartas')?.scrollLeft || 0;
     renderMesa();
+    // no celular quem rola são as áreas, não a página: cada uma volta para onde estava, se ainda mostra a mesma coisa
+    for (const [q, k, y] of rolagem) if (y && $(q)?.dataset.k === k) $(q).scrollTop = y;
+    if (mc && $('.cel-mao .cartas')) $('.cel-mao .cartas').scrollLeft = mc;
     if (mx && $('.mao-fixa .cartas')) $('.mao-fixa .cartas').scrollLeft = mx;
     completarFichas(); completarLealdade(); pedirVotosIA();
     { const f = $('.painel-ia .feed'); if (f) f.scrollTop = lendo ?? f.scrollHeight; }
@@ -1026,51 +1125,65 @@ function htmlArteComandante(jog) {
     .filter(u => /^https:\/\/cards\.scryfall\.io\/normal\/[\w\/.-]+(\?\d+)?$/.test(u)).map(u => u.replace('/normal/', '/art_crop/'));
   return artes.length ? `<span class="arte-cmd" aria-hidden="true">${artes.map(u => `<i style="background-image:url('${u}')"></i>`).join('')}</span>` : '';
 }
-// opc.mesa: só a mesa, com a mão de costas; opc.compacto: marcadores e botões recolhidos (grade e tela estreita)
-function htmlJogador(ji, opc = {}) {
+// Partes da área de um jogador, usadas na mesa do computador e nas gavetas do celular
+function htmlVida(ji) {
   const jog = J(ji);
-  const der = derrotado(jog);
+  return `<div class="vida">
+        <div class="bt"><button data-a="vida" data-j="${ji}" data-d="-5">−5</button><button data-a="vida" data-j="${ji}" data-d="-1">−1</button></div>
+        <div class="v num" style="color:${jog.vida <= 10 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</div>
+        <div class="bt"><button data-a="vida" data-j="${ji}" data-d="5">+5</button><button data-a="vida" data-j="${ji}" data-d="1">+1</button></div>
+      </div>`;
+}
+function htmlContadores(ji) {
+  const jog = J(ji), maoQtd = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
   const oponentes = estado.jogadores.map((o, oi) => ({ o, oi })).filter(x => x.oi !== ji);
   const linhasCmd = oponentes.flatMap(({ o, oi }) => o.comandantes.map(id => {
     const k = `${oi}:${id}`; const v = jog.danoCmd[k] || 0;
     return `<div class="linha"><span title="Dano de comandante recebido de ${esc(o.nome)}">${esc(cache.cartas[id]?.nome || 'Comandante')}${mesaGrande() ? ` (${esc(o.nome)})` : ''}</span>
       <span class="cnt"><button data-a="cmd" data-j="${ji}" data-k="${esc(k)}" data-d="-1">−</button><span class="num" style="color:${v >= 21 ? 'var(--perigo)' : 'inherit'}">${v}</span><button data-a="cmd" data-j="${ji}" data-k="${esc(k)}" data-d="1">+</button></span></div>`;
   })).join('');
-  const campo = jog.zonas.campo;
-  const livres = campo.filter(x => !temHospedeiro(x)); // anexos aparecem junto da carta que os recebe
-  const naoTerrenos = livres.filter(x => !ehTerreno(x)), terrenos = livres.filter(ehTerreno);
-  const cartaComAnexos = x => {
-    const an = anexosDe(x.uid);
-    const host = htmlCarta(ji, x, { girar: true });
-    return an.length ? `<div class="grupo-anexo">${an.map(([oi, y]) => htmlCarta(oi, y, { girar: true })).join('')}${host}</div>` : host;
-  };
-  const lista = (arr, vazio) => arr.length ? arr.map(cartaComAnexos).join('') : `<span class="vazio">${vazio}</span>`;
-  const maoQtd = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
-  const arte = htmlArteComandante(jog);
-  return `<section class="jog ${estado.vez === ji ? 'ativo' : ''} ${der && mesaGrande() ? 'fora' : ''} ${opc.compacto ? 'compacto' : ''}" aria-label="Mesa de ${esc(jog.nome)}">
-    <div class="info">
-      <div class="nome"><span>${esc(jog.nome)}${estado.monarca === ji ? ' <span title="Monarca" aria-label="Monarca">👑</span>' : ''}${jog.bencao ? ' <span title="Bênção da cidade" aria-label="Bênção da cidade">🏙️</span>' : ''}</span>${der ? `<span class="selo">${der}</span>` : ''}${opc.compacto && ui.layout === 'grade' ? `<button class="min" data-a="focar" data-j="${ji}">Focar</button>` : ''}</div>
-      <div class="vida">
-        <div class="bt"><button data-a="vida" data-j="${ji}" data-d="-5">−5</button><button data-a="vida" data-j="${ji}" data-d="-1">−1</button></div>
-        <div class="v num" style="color:${jog.vida <= 10 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</div>
-        <div class="bt"><button data-a="vida" data-j="${ji}" data-d="5">+5</button><button data-a="vida" data-j="${ji}" data-d="1">+1</button></div>
-      </div>
-      ${opc.compacto ? `<details class="mais" data-j="${ji}" ${ui.mais.has(ji) ? 'open' : ''}><summary>Mão ${maoQtd} · veneno ${jog.veneno} · marcadores e ações</summary>` : ''}
-      <div class="linhas">
+  return `<div class="linhas">
         <div class="sutil">Dano de comandante recebido (21 derrota)</div>${linhasCmd || '<span class="sutil">—</span>'}
         <div class="linha"><span>Radiação</span><span class="cnt"><button data-a="status" data-j="${ji}" data-s="radiacao" data-d="-1">−</button><span class="num">${jog.radiacao || 0}</span><button data-a="status" data-j="${ji}" data-s="radiacao" data-d="1">+</button></span></div>
         <div class="linha"><span title="Vezes que o Anel tentou (0 a 4)">Anel te tenta</span><span class="cnt"><button data-a="status" data-j="${ji}" data-s="anel" data-d="-1">−</button><span class="num">${jog.anel || 0}</span><button data-a="status" data-j="${ji}" data-s="anel" data-d="1">+</button></span></div>
         <div class="acoes"><button class="${jog.bencao ? 'pri' : ''}" data-a="status" data-j="${ji}" data-s="bencao" aria-pressed="${!!jog.bencao}">Bênção da cidade</button><button class="${estado.monarca === ji ? 'pri' : ''}" data-a="status" data-j="${ji}" data-s="monarca" aria-pressed="${estado.monarca === ji}">Monarca</button></div>
         <div class="linha"><span>Veneno</span><span class="cnt"><button data-a="veneno" data-j="${ji}" data-d="-1">−</button><span class="num">${jog.veneno}</span><button data-a="veneno" data-j="${ji}" data-d="1">+</button></span></div>
         <div class="linha"><span>Mão${jog.maoOculta ? ' (oculta)' : ''}</span><span class="cnt">${jog.maoOculta ? `<button data-a="maoQtd" data-j="${ji}" data-d="-1">−</button>` : ''}<span class="num">${maoQtd}</span>${jog.maoOculta ? `<button data-a="maoQtd" data-j="${ji}" data-d="1">+</button>` : ''}</span></div>
-      </div>
-      <div class="acoes">
+      </div>`;
+}
+function htmlAcoes(ji) {
+  const jog = J(ji);
+  return `<div class="acoes">
         <button data-a="comprar" data-j="${ji}">Comprar</button>
         <button data-a="desvirarTudo" data-j="${ji}">Desvirar tudo</button>
         <button data-a="buscar" data-j="${ji}">${jog.maoOculta ? 'Jogar carta' : 'Buscar no grimório'}</button>
         <button data-a="ficha" data-j="${ji}">Criar ficha</button>
         ${jog.maoOculta ? '' : `<button data-a="scry" data-j="${ji}">Vidência (scry)</button><button data-a="topo" data-j="${ji}">Triturar / revelar topo</button><button data-a="revelarAte" data-j="${ji}">Revelar até…</button><button data-a="embaralhar" data-j="${ji}">Embaralhar</button><button data-a="mulligan" data-j="${ji}">Mulligan</button>`}
-      </div>${opc.compacto ? '</details>' : ''}
+      </div>`;
+}
+// Carta do campo com o que está anexado nela
+function htmlComAnexos(ji, x) {
+  const an = anexosDe(x.uid);
+  const host = htmlCarta(ji, x, { girar: true });
+  return an.length ? `<div class="grupo-anexo">${an.map(([oi, y]) => htmlCarta(oi, y, { girar: true })).join('')}${host}</div>` : host;
+}
+// opc.mesa: só a mesa, com a mão de costas; opc.compacto: marcadores e botões recolhidos (grade e tela estreita)
+function htmlJogador(ji, opc = {}) {
+  const jog = J(ji);
+  const der = derrotado(jog);
+  const campo = jog.zonas.campo;
+  const livres = campo.filter(x => !temHospedeiro(x)); // anexos aparecem junto da carta que os recebe
+  const naoTerrenos = livres.filter(x => !ehTerreno(x)), terrenos = livres.filter(ehTerreno);
+  const lista = (arr, vazio) => arr.length ? arr.map(x => htmlComAnexos(ji, x)).join('') : `<span class="vazio">${vazio}</span>`;
+  const maoQtd = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
+  const arte = htmlArteComandante(jog);
+  return `<section class="jog ${estado.vez === ji ? 'ativo' : ''} ${der && mesaGrande() ? 'fora' : ''} ${opc.compacto ? 'compacto' : ''}" aria-label="Mesa de ${esc(jog.nome)}">
+    <div class="info">
+      <div class="nome"><span>${esc(jog.nome)}${estado.monarca === ji ? ' <span title="Monarca" aria-label="Monarca">👑</span>' : ''}${jog.bencao ? ' <span title="Bênção da cidade" aria-label="Bênção da cidade">🏙️</span>' : ''}</span>${der ? `<span class="selo">${der}</span>` : ''}${opc.compacto && ui.layout === 'grade' ? `<button class="min" data-a="focar" data-j="${ji}">Focar</button>` : ''}</div>
+      ${htmlVida(ji)}
+      ${opc.compacto ? `<details class="mais" data-j="${ji}" ${ui.mais.has(ji) ? 'open' : ''}><summary>Mão ${maoQtd} · veneno ${jog.veneno} · marcadores e ações</summary>` : ''}
+      ${htmlContadores(ji)}
+      ${htmlAcoes(ji)}${opc.compacto ? '</details>' : ''}
     </div>
     <div class="campo${arte ? ' com-arte' : ''}">${arte}
       <div class="topo">
@@ -1305,6 +1418,7 @@ function renderMesaGrande() {
     ${mesas}${ia.pergunta ? '' : painel}${htmlMaoFixa()}</div>`;
 }
 function renderMesa() {
+  if (celular()) return renderCelular();
   if (mesaGrande()) return renderMesaGrande();
   // Oponentes em cima, o jogador 1 (você) embaixo, como numa mesa real
   const ordem = estado.jogadores.map((_, i) => i).slice(1).concat(0);
@@ -1312,6 +1426,106 @@ function renderMesa() {
   blocos.splice(blocos.length - 1, 0, htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaCombate(), htmlFaixaVotacao(), htmlPaineisIA(), htmlPilhaJogo());
   $('#app').innerHTML = `<div class="mesa-jogo">${blocos.join('')}
     <div class="acoes" style="justify-content:center"><button data-a="fase" style="flex:0 1 200px">Próxima etapa</button><button class="pri" data-a="passar" style="flex:0 1 260px"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button></div></div>`;
+}
+
+// ---- Celular: uma tela só, com gavetas ----
+const telaCelular = matchMedia('(max-width:700px), (max-width:1000px) and (max-height:480px)');
+const celular = () => telaCelular.matches && estado.fase !== 'preparacao';
+telaCelular.addEventListener('change', render);
+// Contadores que decidem a partida continuam à vista, resumidos, quando não estão zerados
+function resumoContadores(ji) {
+  const jog = J(ji), cmd = Math.max(0, ...Object.values(jog.danoCmd || {}));
+  return [cmd && `cmd ${cmd}`, jog.veneno && `veneno ${jog.veneno}`, jog.radiacao && `rad ${jog.radiacao}`].filter(Boolean).join(' · ');
+}
+// Cartas iguais e na mesma situação ocupam um lugar só, com a quantidade. Virar ou arrastar mexe em uma delas.
+function htmlCartasJuntas(ji, arr) {
+  const grupos = new Map();
+  for (const x of arr) {
+    const { uid, virada, carta, ficha, cont, ...resto } = x;
+    const igual = !anexosDe(uid).length && !Object.values(cont || {}).some(Boolean);
+    const k = igual ? JSON.stringify([carta, ficha, !!virada, Object.entries(resto).filter(([, v]) => v !== undefined && v !== false && v !== null && v !== 0 && v !== '')]) : uid;
+    if (grupos.has(k)) grupos.get(k).push(x); else grupos.set(k, [x]);
+  }
+  return [...grupos.values()].map(g => g.length === 1 ? htmlComAnexos(ji, g[0])
+    : `<div class="igual">${htmlCarta(ji, g[0], { girar: true })}<span class="qt" aria-label="${g.length} iguais">×${g.length}</span></div>`).join('');
+}
+function htmlCampoCelular(ji, eu) {
+  const jog = J(ji), livres = jog.zonas.campo.filter(x => !temHospedeiro(x)), der = derrotado(jog), arte = htmlArteComandante(jog);
+  const terrenos = livres.filter(ehTerreno), outras = livres.filter(x => !ehTerreno(x)), reveladas = ji === eu ? [] : jog.zonas.mao.filter(x => x.revelada);
+  const zona = (dz, rot, corpo, vazio) => `<div class="zona" data-dz="${dz}" data-dj="${ji}"><span class="rot">${rot}</span><div class="cartas">${corpo || `<span class="vazio">${vazio}</span>`}</div></div>`;
+  const grimorio = jog.maoOculta ? Math.max(0, jog.zonas.grimorio.length - jog.maoQtd) : jog.zonas.grimorio.length;
+  const pilha = (z, rot, n) => `<button class="pilha" data-a="pilha" data-j="${ji}" data-z="${z}">${rot} <span class="q">${n}</span></button>`;
+  const cab = ji !== eu ? `<div class="cel-quem"><b>Mesa de ${esc(jog.nome)}</b>${der ? `<span class="selo">${der}</span>` : ''}<button class="min" data-a="gaveta" data-g="vida" data-j="${ji}">Vida</button><button class="min" data-a="gaveta" data-g="acoes" data-j="${ji}">Ações</button>${eu !== null ? '<button class="min pri" data-a="celFoco">Voltar</button>' : ''}</div>`
+    : der ? `<div><span class="selo">${der}</span></div>` : '';
+  return `<div class="cel-area ${arte ? 'com-arte' : ''}">${arte}<div class="cel-campo campo" data-k="${ji}">${cab}
+    ${zona('campo', 'Campo de batalha', htmlCartasJuntas(ji, outras), 'Nenhuma permanente')}
+    <div class="topo">${zona('campo', `Terrenos (${terrenos.length})`, htmlCartasJuntas(ji, terrenos), 'Nenhum terreno')}${zona('comando', 'Comando', jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join(''), 'Vazia')}</div>
+    ${reveladas.length ? `<div class="mao"><span class="sutil">Reveladas da mão</span><div class="cartas">${reveladas.map(x => htmlCarta(ji, x)).join('')}</div></div>` : ''}
+    <div class="cel-pilhas">${pilha('grimorio', 'Grimório', grimorio)}${pilha('cemiterio', 'Cemitério', jog.zonas.cemiterio.length)}${pilha('exilio', 'Exílio', jog.zonas.exilio.length)}</div></div></div>`;
+}
+function htmlMaoCelular(ji) {
+  if (ji === null) return '<div class="cel-mao"><span class="sutil">Nenhuma mão nesta tela: você media a partida.</span></div>';
+  const jog = J(ji), ps = pessoas(), coberta = maoCoberta(ji);
+  const outros = ps.length > 1 && !ps.includes(ui.eu) ? ps.filter(i => i !== ji).map(i => `<button class="min" data-a="verMao" data-j="${i}">Mão de ${esc(J(i).nome)}</button>`).join('') : '';
+  return `<div class="cel-mao ${estado.vez === ji ? 'vez' : ''}"><div class="cab-mao"><button class="abre" data-a="recolherMao" aria-expanded="${ui.maoAberta}">${ps.length > 1 ? `Mão de ${esc(jog.nome)}` : 'Mão'} (${jog.zonas.mao.length}) ${ui.maoAberta ? '▾' : '▴'}</button>${outros}</div>
+    ${coberta ? `<div class="passe"><button class="pri" data-a="verMao" data-j="${ji}">Sou ${esc(jog.nome)}: mostrar as cartas</button></div>`
+      : ui.maoAberta ? `<div class="mao" data-dz="mao" data-dj="${ji}"><div class="cartas">${jog.zonas.mao.map(x => htmlCarta(ji, x)).join('') || '<span class="vazio">Mão vazia</span>'}</div></div>` : ''}</div>`;
+}
+// O botão grande diz o que vem agora: a próxima etapa ou, na vez de uma IA, como fazê-la jogar
+function htmlPasso() {
+  const j = J(estado.vez), nome = esc(j.nome);
+  if (ia.rodando) return `<button class="passo" data-a="gaveta" data-g="chat">${esc(J(ia.ji)?.nome || 'IA')} ${ia.pergunta ? 'espera você' : 'pensando…'}</button>`;
+  if (ehIAdaChave(estado.vez) && chaveDe(motorDe(estado.vez))) return `<button class="passo pri" data-a="jogarIA" data-j="${estado.vez}">${nome} joga</button>`;
+  if (j.controle === 'ia') return `<button class="passo" data-a="gaveta" data-g="chat">Vez de ${nome}</button>`;
+  const prox = ETAPAS[ETAPAS.findIndex(e => e[0] === estado.etapa) + 1];
+  return prox ? `<button class="passo pri" data-a="fase"${estado.prioridade ? ' disabled' : ''}>Ir para: ${esc(prox[1])}</button>` : `<button class="passo pri" data-a="passar"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button>`;
+}
+const TITULO_GAVETA = { vida: 'Vida e contadores', acoes: 'Ações', menu: 'Menu', chat: 'Chat da mesa' };
+function htmlGaveta() {
+  const g = ui.gaveta; if (!g) return '';
+  const ps = pessoas(), nome = g.j !== undefined && J(g.j) ? ` de ${esc(J(g.j).nome)}` : '';
+  // data-fecha: a gaveta sai da frente antes de a ação acontecer
+  const item = (a, r, extra = '') => `<button data-fecha data-a="${a}" ${extra}>${r}</button>`;
+  let corpo = '';
+  if (g.t === 'vida') corpo = htmlVida(g.j) + htmlContadores(g.j);
+  else if (g.t === 'acoes') corpo = htmlAcoes(g.j).replaceAll('<button ', '<button data-fecha ');
+  else if (g.t === 'chat') corpo = htmlPaineisIA() || '<p class="sutil">Nenhuma IA nesta mesa.</p>';
+  else corpo = `<div class="acoes">${iasNaMesa().length ? '<button data-a="gaveta" data-g="chat">Chat da mesa</button>' : ''}${item('historico', 'Histórico')}${item('votacao', 'Votação')}${item('online', 'Partida online')}${item('configIA', 'Configurar IA')}${item('arquivo', 'Salvar / carregar')}${item('novaPartida', 'Nova partida')}</div>
+      ${sync.ativo ? `<p class="sutil" style="margin:0">${esc(TEXTOS_STATUS[sync.status] || '')}</p>` : ''}
+      <label><input type="checkbox" data-tela="seguir" ${ui.seguir ? 'checked' : ''}> Mostrar a mesa de quem está jogando</label>
+      ${ps.length > 1 ? `<label>Neste aparelho joga <select data-tela="eu"><option value="">todos (passando o aparelho)</option>${ps.map(i => `<option value="${i}"${ui.eu === i ? ' selected' : ''}>só ${esc(J(i).nome)}</option>`).join('')}</select></label>` : ''}`;
+  return `<div class="gaveta-fundo" data-a="fundoGaveta"><section class="gaveta" role="dialog" aria-modal="true" aria-label="${TITULO_GAVETA[g.t]}" tabindex="-1" data-k="${g.t}${g.j ?? ''}"><h3><span>${TITULO_GAVETA[g.t]}${nome}</span><button data-a="fecharGaveta">Fechar</button></h3>${corpo}</section></div>`;
+}
+// Com o chat na gaveta, a última fala de uma IA aparece numa linha até ser vista ou dispensada
+const chaveFala = f => f ? `${f.em}|${f.quem}|${f.texto}` : '';
+const ultimaFala = () => mensagensChat().filter(f => ['fala', 'erro'].includes(f.tipo)).at(-1);
+function htmlUltimaFala() {
+  const f = ultimaFala(), k = chaveFala(f);
+  if (ui.falaVista === undefined || ui.gaveta?.t === 'chat') ui.falaVista = k; // ao abrir a página, as antigas já contam como vistas
+  if (!f || k === ui.falaVista) return '';
+  return `<div class="cel-msg"><button data-a="gaveta" data-g="chat"><span><b>${esc(f.quem)}:</b> ${esc(f.texto)}</span></button><button data-a="falaVista" aria-label="Dispensar a mensagem">✕</button></div>`;
+}
+function renderCelular() {
+  if (ui.seguir && ui.vezVista !== null && ui.vezVista !== estado.vez) ui.foco = estado.vez;
+  ui.vezVista = estado.vez;
+  const eu = donoDaMao(), foco = focoAtual(), base = eu ?? foco;
+  const ops = estado.jogadores.map((_, i) => i).filter(i => i !== eu);
+  const chip = i => {
+    const jog = J(i), der = derrotado(jog), mao = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
+    return `<button class="cel-op ${estado.vez === i ? 'vez' : ''} ${foco === i ? 'foco' : ''} ${der ? 'fora' : ''}" data-a="celFoco" data-j="${i}" aria-pressed="${foco === i}" aria-label="Mesa de ${esc(jog.nome)}, vida ${jog.vida}"><b>${esc(jog.nome)}${estado.monarca === i ? ' 👑' : ''}</b><small>${der ? esc(der) : resumoContadores(i) || `mão ${mao}`}</small><span class="num" style="color:${jog.vida <= 10 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</span></button>`;
+  };
+  const pergunta = ia.rodando && ia.pergunta && ui.gaveta?.t !== 'chat' ? `<section class="painel-ia">${htmlControleIA(ia.ji)}</section>` : '';
+  const avisos = [pergunta || htmlUltimaFala(), htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaVotacao(), htmlFaixaCombate(), htmlPilhaJogo()].join('');
+  const resumo = resumoContadores(base);
+  $('#app').innerHTML = `<div class="cel-mesa">
+    <div class="cel-topo">${ops.map(chip).join('')}<button class="cel-menu ${sync.status === 'offline' ? 'alerta' : ''}" data-a="gaveta" data-g="menu" aria-label="Menu">⋮</button></div>
+    <div class="cel-status"><span>T${estado.turno} · ${estado.vez === eu && pessoas().length < 2 ? '<b>sua vez</b>' : `vez de <b>${esc(J(estado.vez).nome)}</b>`}${estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : ''}</span><button class="min" data-a="desfazer"${!pilhaDesfazer.length || iaAgindo() ? ' disabled' : ''}>Desfazer</button></div>
+    <div class="cel-avisos" data-k="avisos">${avisos}</div>
+    ${htmlCampoCelular(foco, eu)}
+    ${htmlMaoCelular(eu)}
+    <div class="cel-barra"><button data-a="gaveta" data-g="vida" data-j="${base}" aria-label="Vida ${J(base).vida}: abrir vida e contadores"><span class="num" style="color:${J(base).vida <= 10 ? 'var(--perigo)' : 'inherit'}">${J(base).vida}</span>${resumo || 'vida'}</button>
+      <button data-a="gaveta" data-g="acoes" data-j="${base}">Ações</button>${htmlPasso()}<button class="passa" data-a="passar"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button></div>
+    ${htmlGaveta()}</div>`;
 }
 
 /* ---------- 7. Modais ---------- */
@@ -1417,7 +1631,7 @@ function htmlFaixaCombate() {
   const eu = mesaGrande() ? donoDaMao() : null;
   const emMim = eu !== null && eu !== estado.vez ? ataques.filter(x => defensorDe(x) === eu).length : 0;
   return `<section class="faixa ${emMim ? 'alerta' : ''}" aria-label="Combate"><b>Combate — ${esc(J(estado.vez).nome)} ataca${emMim ? ` ${esc(J(eu).nome)} com ${emMim} carta${emMim > 1 ? 's' : ''}: toque nas suas criaturas para bloquear` : ''}</b>${linhas}
-    <div class="acoes">${emMim && ui.layout === 'foco' && focoAtual() !== eu ? `<button class="min pri" data-a="focar" data-j="${eu}">Ver a mesa de ${esc(J(eu).nome)}</button>` : ''}<button class="min" data-a="limparCombate">Limpar combate</button></div></section>`;
+    <div class="acoes">${emMim && (ui.layout === 'foco' || celular()) && focoAtual() !== eu ? `<button class="min pri" data-a="focar" data-j="${eu}">Ver a mesa de ${esc(J(eu).nome)}</button>` : ''}<button class="min" data-a="limparCombate">Limpar combate</button></div></section>`;
 }
 function modalCarta(ji, uid) {
   const jog = J(ji); const a = acharInst(jog, uid); if (!a) return fecharModal();
@@ -2281,14 +2495,17 @@ function pararIA() {
 
 // Um chat só para a mesa toda: as mensagens do conector (ficam no estado, então aparecem em todos
 // os aparelhos) e as falas das IAs pela chave (só neste aparelho), em ordem de horário.
-function htmlChatMesa() {
+function mensagensChat() {
   const doConector = (estado.mensagens || []).map(m => ({ tipo: 'fala', quem: m.autor, texto: m.texto, hora: m.hora, em: +m.em || 0 }));
   const daChave = ia.feed.map(f => ({ ...f, quem: f.tipo === 'humano' ? `Você para ${J(f.ji)?.nome || 'a IA'}` : J(f.ji)?.nome || 'IA',
     hora: new Date(f.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }));
   // a IA às vezes começa a mensagem com o próprio nome ("Claude: ..."), que já aparece na frente
   const semNome = (t, quem) => t.slice(0, quem.length + 1).toLowerCase() === quem.toLowerCase() + ':' ? t.slice(quem.length + 1).trim() || t : t;
-  return [...doConector, ...daChave].sort((a, b) => a.em - b.em).slice(-40)
-    .map(f => `<div class="fala ${f.tipo}"><span class="sutil">${esc(f.hora)}</span> <b>${esc(f.quem)}:</b> ${esc(semNome(f.texto, f.quem))}</div>`).join('')
+  return [...doConector, ...daChave].sort((a, b) => a.em - b.em).slice(-40).map(f => ({ ...f, texto: semNome(f.texto, f.quem) }));
+}
+function htmlChatMesa() {
+  return mensagensChat()
+    .map(f => `<div class="fala ${f.tipo}"><span class="sutil">${esc(f.hora)}</span> <b>${esc(f.quem)}:</b> ${esc(f.texto)}</div>`).join('')
     || '<div class="sutil">Nenhuma mensagem ainda.</div>';
 }
 // O painel das IAs: o chat da mesa e, embaixo, os controles de cada IA
@@ -2429,6 +2646,7 @@ function atualizarStatusOnline() {
     bt.textContent = { desligado: 'Online', sincronizando: 'Online …', conectado: 'Online ✓', offline: 'Online ✗' }[sync.status] || 'Online';
     bt.title = TEXTOS_STATUS[sync.status] || '';
   }
+  $('.cel-menu')?.classList.toggle('alerta', sync.status === 'offline');
   const el = $('#statusOnline'); if (el) el.textContent = TEXTOS_STATUS[sync.status] || '';
 }
 function mostrarAviso(texto) {
@@ -2752,6 +2970,12 @@ const acoes = {
   // Layouts da mesa de 3 ou 4
   layout: d => { ui.layout = d.v; salvarTela(); render(); },
   focar: d => { ui.foco = +d.j; if (ui.layout !== 'foco') { ui.layout = 'foco'; salvarTela(); } render(); },
+  // Celular: tocar no oponente mostra a mesa dele; tocar de novo (ou em Voltar) mostra a sua
+  celFoco: d => { const eu = donoDaMao(); ui.foco = d.j === undefined || (+d.j === ui.foco && eu !== null) ? eu : +d.j; render(); },
+  gaveta: d => { ui.gaveta = { t: d.g, ...(d.j !== undefined ? { j: +d.j } : {}) }; render(); $('.gaveta')?.focus({ preventScroll: true }); },
+  fecharGaveta: () => { ui.gaveta = null; render(); },
+  fundoGaveta: (d, el, ev) => { if (ev.target === el) acoes.fecharGaveta(); },
+  falaVista: () => { ui.falaVista = chaveFala(ultimaFala()); render(); },
   recolherMao: () => { ui.maoAberta = !ui.maoAberta; salvarTela(); render(); },
   verMao: d => {
     const ji = +d.j;
@@ -2765,7 +2989,7 @@ const acoes = {
     const daChave = iasNaMesa().filter(ji => ehIAdaChave(ji) && chaveDe(motorDe(ji)));
     daChave.forEach(i => { estado.decisaoMao[i] = 'ficou'; }); // a IA por API decide a mão ao começar
     ia.feed = []; ia.viuMao.clear();
-    Object.assign(ui, { foco: null, vezVista: null, maoEscolhida: null, maoVista: null });
+    Object.assign(ui, { foco: null, vezVista: null, maoEscolhida: null, maoVista: null, gaveta: null });
     render();
     // Com a IA na mesa, ela decide a mão inicial (e joga, se for a primeira)
     if (daChave.length) rodarIA(daChave.includes(estado.vez) ? estado.vez : daChave[0], { tipo: 'inicio' });
@@ -3103,6 +3327,7 @@ document.addEventListener('click', ev => {
   const el = ev.target.closest('[data-a]');
   if (!el || el.disabled) return;
   const fn = acoes[el.dataset.a];
+  if (fn && el.dataset.fecha !== undefined) acoes.fecharGaveta();
   if (fn) { if (el.dataset.a !== 'fecharFundo') ev.stopPropagation(); fn(el.dataset, el, ev); }
 });
 // Campos da preparação gravam direto no estado
@@ -3145,7 +3370,7 @@ document.addEventListener('change', ev => {
   salvar(); render();
 });
 document.addEventListener('keydown', ev => {
-  if (ev.key === 'Escape') fecharModal();
+  if (ev.key === 'Escape') { if (ui.gaveta && !$('#modal .modal')) acoes.fecharGaveta(); fecharModal(); }
   if (carr && ['ArrowLeft', 'ArrowRight'].includes(ev.key) && !ev.target.closest?.('input,select,textarea')) { ev.preventDefault(); passarCarta(ev.key === 'ArrowRight' ? 1 : -1); return; }
   if (ev.key === 'Enter' && !ev.shiftKey && ev.target.dataset?.ia === 'msg') {
     ev.preventDefault(); ia.rascunho = ev.target.value; ia.alvo = +ev.target.dataset.j; acoes.enviarIA({ j: ev.target.dataset.j });
@@ -3183,6 +3408,14 @@ function moverFantasma() {
 function rolarAoArrastar() {
   if (!arr?.ativo) return;
   // com a mão fixa embaixo, a borda que rola a página é a de cima dela
+  const area = $('.cel-campo');
+  if (area) {
+    const r = area.getBoundingClientRect(), b = 40;
+    const passo = arr.y > r.top && arr.y < r.top + b ? -6 : arr.y < r.bottom && arr.y > r.bottom - b ? 6 : 0;
+    if (passo) { area.scrollTop += passo; marcarAlvo(); }
+    arr.raf = requestAnimationFrame(rolarAoArrastar);
+    return;
+  }
   const fixa = $('.mao-fixa')?.getBoundingClientRect().top, h = fixa ?? window.innerHeight, borda = 70;
   const v = arr.y < borda ? -Math.ceil((borda - arr.y) / 5) : arr.y > h - borda && (fixa === undefined || arr.y < h) ? Math.ceil((arr.y - (h - borda)) / 5) : 0;
   if (v) { window.scrollBy(0, v); marcarAlvo(); }
