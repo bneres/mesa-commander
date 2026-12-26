@@ -23,7 +23,7 @@ export interface ApiPartida {
 }
 
 // O essencial vem primeiro: há clientes que cortam as instruções longas pelo meio.
-const INSTRUCOES = `Você joga Magic: The Gathering (Commander de 2 a 4 jogadores, 40 de vida), numa mesa virtual, como um dos jogadores marcados como IA. Os outros são pessoas ou outras IAs.
+const INSTRUCOES = `Você joga Magic: The Gathering (Commander de 2 a 4 jogadores, 40 de vida; ou Standard, 20 de vida e sem comandante: siga o "formato" de ver_mesa), numa mesa virtual, como um dos jogadores marcados como IA. Os outros são pessoas ou outras IAs.
 
 SEMPRE:
 1. SEGREDO: nunca escreva no chat nem em "mensagem" os nomes das cartas da sua mão ou do seu grimório, nem o que comprou ou pretende jogar. Diga só a quantidade ("comprei 1"). Cite uma carta apenas quando ela for jogada, descartada ou revelada.
@@ -347,7 +347,7 @@ export function criarServidorMcp(api: ApiPartida, vaga?: number): McpServer {
     () => jogada((m, a) => L.embaralharGrimorio(m, a)));
 
   ferramenta('mulligan', 'Fazer mulligan',
-    'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. O primeiro mulligan é grátis; a partir do segundo, mande uma carta por mulligan extra para o fundo (mover_carta, destino "fundo"). Depois, ficar_com_a_mao.',
+    'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. O resultado diz quantas cartas mandar ao fundo (mover_carta, destino "fundo"): o primeiro mulligan é grátis, menos no Standard 1x1. Depois, ficar_com_a_mao.',
     {}, {},
     () => jogada((m, a) => ({ segredo: SEGREDO, ...L.mulligan(m, a) })));
 

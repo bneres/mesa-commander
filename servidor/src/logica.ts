@@ -325,6 +325,10 @@ function danoCmdRecebido(m: Mesa, jog: Jogador) {
   });
 }
 
+// Standard: 20 de vida, sem comandante. No 1x1 dele o primeiro mulligan não é grátis; no Commander e na mesa de 3 ou 4, é.
+export const ehStandard = (e: Estado) => e.formato === 'standard';
+const cartasParaOFundo = (e: Estado, jog: Jogador) => Math.max(0, (jog.mulligans || 0) - (ehStandard(e) && !mesaGrande(e) ? 0 : 1));
+
 export function derrotado(jog: Jogador): string {
   if (jog.vida <= 0) return 'vida zerada';
   if (jog.veneno >= 10) return '10 marcadores de veneno';
@@ -359,9 +363,9 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
     nome: jog.nome, vida: jog.vida, veneno: jog.veneno,
     radiacao: jog.radiacao || 0, tentacoesDoAnel: jog.anel || 0, bencaoDaCidade: !!jog.bencao,
     monarca: estado.monarca === estado.jogadores.indexOf(jog),
-    danoDeComandanteRecebido: danoCmdRecebido(m, jog),
+    ...(ehStandard(estado) ? {} : { danoDeComandanteRecebido: danoCmdRecebido(m, jog) }),
     cartasNoGrimorio: jog.maoOculta ? Math.max(0, jog.zonas.grimorio.length - jog.maoQtd) : jog.zonas.grimorio.length,
-    zonaDeComando: jog.zonas.comando.map(x => cartaParaIA(m, jog, x, comTexto)),
+    ...(ehStandard(estado) ? {} : { zonaDeComando: jog.zonas.comando.map(x => cartaParaIA(m, jog, x, comTexto)) }),
     campo: jog.zonas.campo.map(x => cartaParaIA(m, jog, x, comTexto)),
     cemiterio: jog.zonas.cemiterio.map(x => ({ uid: x.uid, nome: nomeDe(m, x) })),
     exilio: jog.zonas.exilio.map(x => ({ uid: x.uid, nome: nomeDe(m, x) }))
@@ -373,6 +377,7 @@ export function visaoParaIA(m: Mesa, ji: number, comTexto = false) {
   // os outros, na ordem em que jogam depois deste
   const outros = estado.jogadores.map((_, k) => (ji + k) % estado.jogadores.length).slice(1);
   return {
+    formato: ehStandard(estado) ? 'Standard: 20 de vida, sem comandante, zona de comando nem dano de comandante' : 'Commander',
     fase: estado.fase, turno: estado.turno, vezDe: estado.jogadores[estado.vez]?.nome, ehSuaVez: estado.vez === ji,
     etapa: estado.etapa ? { id: estado.etapa, nome: nomeEtapa(estado.etapa) } : null,
     ...(grande ? { jogadores: estado.jogadores.length, ordemDosTurnos: estado.jogadores.map(j => j.nome) } : {}),
@@ -812,7 +817,7 @@ export function mulligan(m: Mesa, ator: Ator) {
   jog.zonas.grimorio.push(...jog.zonas.mao); jog.zonas.mao = [];
   embaralhar(jog.zonas.grimorio);
   const r = comprar(m, ator, 7);
-  const fundo = Math.max(0, jog.mulligans - 1); // no Commander o primeiro mulligan é grátis
+  const fundo = cartasParaOFundo(m.estado, jog);
   registrar(m.estado, ator.autor, `fez mulligan (${jog.mulligans}º)`);
   return { ...r, mulligans: jog.mulligans, cartasParaOFundo: fundo,
     lembrete: fundo ? `Mande ${fundo} carta(s) da mão para o fundo do grimório com mover_carta (destino "fundo"), depois chame ficar_com_a_mao.` : 'Primeiro mulligan é grátis: nenhuma carta vai para o fundo. Decida: mulligan de novo ou ficar_com_a_mao.' };
@@ -825,7 +830,7 @@ export function ficarComAMao(m: Mesa, ator: Ator) {
     if (e.decisaoMao[ator.ji] === 'ficou') throw new ErroJogo('Você já decidiu ficar com a sua mão.');
     e.decisaoMao[ator.ji] = 'ficou';
   }
-  const fundo = Math.max(0, (jog.mulligans || 0) - 1);
+  const fundo = cartasParaOFundo(e, jog);
   registrar(e, ator.autor, `ficou com a mão${jog.mulligans ? ` (após ${jog.mulligans} mulligan(s))` : ''}`);
   const faltam = (e.decisaoMao || []).map((d, i) => (d === 'pendente' ? e.jogadores[i].nome : '')).filter(Boolean);
   return `Você ficou com a mão${fundo ? ` (confira que mandou ${fundo} carta(s) ao fundo)` : ''}.` + (faltam.length ? ` Ainda decidindo: ${faltam.join(', ')}.` : ' Todos decidiram: a partida pode começar.');
@@ -1046,6 +1051,7 @@ export function validarEstado(e: unknown): string {
   if (!x || typeof x !== 'object') return 'estado ausente';
   if (x.versao !== 1) return 'versao deve ser 1';
   if (x.fase !== 'preparacao' && x.fase !== 'jogo') return 'fase inválida';
+  if (x.formato !== undefined && x.formato !== 'standard') return 'formato inválido';
   if (!Number.isInteger(x.turno) || !Number.isInteger(x.vez)) return 'turno/vez inválidos';
   if (!Array.isArray(x.log) || x.log.some(l => typeof l !== 'string')) return 'log inválido';
   if (!Array.isArray(x.jogadores) || x.jogadores.length < 2 || x.jogadores.length > 4) return 'jogadores inválidos';

@@ -1,6 +1,6 @@
 # Mesa Commander
 
-Mesa visual de Magic: The Gathering para Commander de 2 a 4 jogadores (pessoas e IAs, em qualquer mistura), num único arquivo HTML.
+Mesa visual de Magic: The Gathering para Commander ou Standard, de 2 a 4 jogadores (pessoas e IAs, em qualquer mistura), num único arquivo HTML.
 
 Cada jogador cola a lista do deck (pré-construído ou próprio). As cartas vêm do Scryfall com imagem, e a mesa mostra campo, terrenos, mão, cemitério, exílio, vida e dano de comandante. Um dos lados pode ser jogado por uma IA (Claude), com a sua própria chave da API da Anthropic.
 
@@ -12,6 +12,8 @@ Cada jogador cola a lista do deck (pré-construído ou próprio). As cartas vêm
 Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Quer jogar contra o Claude com a sua própria partida?** Veja o passo a passo para qualquer pessoa: [GUIA-JOGAR-ONLINE.md](GUIA-JOGAR-ONLINE.md).
+
+**Formato.** Na preparação, escolha **Commander** (40 de vida, comandante, 100 cartas) ou **Standard** (20 de vida, sem comandante, 60 cartas ou mais). Cada formato guarda as suas listas. No Standard a mesa avisa, sem impedir, quando o deck tem menos de 60 cartas, mais de 4 cópias, reserva acima de 15 ou cartas que o Scryfall não dá como válidas no formato. A reserva é só contada: para trocar cartas entre jogos, edite a lista. No Standard 1x1 o primeiro mulligan não é grátis.
 
 **Importação de decks.** Cole a lista como vem do Moxfield, Archidekt ou Arena, sem editar nada: cartas de dois nomes (virar, aventura, *prepare*, divididas, Universes Beyond), `(SET) número`, `*F*` de foil e `SB:`/`MB:` são entendidos. A busca vai em lotes (impressão exata quando a lista traz o set e o número), e o que não for achado tenta de novo pelo nome inteiro, pela face da frente e pelo nome "de sabor". Fichas e emblemas que vierem na lista ficam de fora do baralho.
 

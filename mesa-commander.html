@@ -58,6 +58,8 @@ header .turno b{color:var(--ouro);font-weight:600}
 @media(min-width:900px){.prep{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .chk{display:grid;gap:4px;font-size:14px}
 .chk .bom{color:var(--ok)}.chk .mau{color:var(--perigo)}
+.prep .formato{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.topo.so,.cel-campo .topo.so{grid-template-columns:minmax(0,1fr)}
 .rodape-prep{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 
 /* Mesa */
@@ -301,8 +303,8 @@ code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
 body.cel-jogo{overflow:hidden}
 .cel-jogo>header{display:none}
 .cel-jogo #avisoOnline{position:fixed;top:0;left:0;right:0;z-index:60;margin:8px}
-.cel-mesa{--cw:74px;--ch:103px;height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;
-  grid-template-areas:"topo" "status" "avisos" "pilha" "campo" "mao" "barra"}
+.cel-mesa{--cw:74px;--ch:103px;height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto auto;
+  grid-template-areas:"topo" "status" "avisos" "campo" "mao" "barra"}
 .cel-topo{grid-area:topo;display:flex;gap:6px;padding:6px 8px 0}
 .cel-op{flex:1 1 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:4px;text-align:left;padding:3px 8px;min-height:48px;background:var(--mesa)}
 .cel-op b{font:600 16px/1.1 "Barlow Condensed";overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -319,12 +321,16 @@ body.cel-jogo{overflow:hidden}
 .cel-status button{font-family:Barlow,sans-serif}
 .cel-avisos{grid-area:avisos;display:grid;gap:6px;padding:0 8px;max-height:40vh;max-height:40dvh;overflow:auto}
 .cel-avisos .faixa,.cel-avisos .painel-ia{padding:8px 10px;border-radius:10px}
-.cel-pilha{grid-area:pilha;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;margin-top:6px;padding:6px 8px;background:var(--mesa2);border-block:2px solid var(--ouro)}
-.cel-pilha .dita{grid-column:1/-1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cel-pilha .cartas{--cw:52px;--ch:73px;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:2px}
-.cel-pilha .cartas>div{flex:none;width:var(--cw);cursor:pointer}
-.cel-pilha .cartas>div:first-child{outline:2px solid var(--ouro);border-radius:5px}
-.cel-pilha .pri{min-height:52px;font-weight:600}
+.cel-pilha{display:grid;gap:8px;padding:8px;background:#14302af2;border:2px solid var(--ouro);border-radius:10px}
+.cel-pilha .cab{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cel-pilha .cab b{font:600 18px/1.1 "Barlow Condensed"}
+.cel-pilha .cab .pri{min-height:44px;font-weight:600}
+.cel-pilha .item{--cw:62px;--ch:87px;display:grid;grid-template-columns:var(--cw) minmax(0,1fr);gap:4px 10px;align-items:center}
+.cel-pilha .item+.item{border-top:1px solid var(--linha);padding-top:8px}
+.cel-pilha .ver{cursor:pointer}
+.cel-pilha .dita{font-size:14px;line-height:1.25;overflow-wrap:anywhere;margin-bottom:6px}
+.cel-pilha .vai{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.cel-pilha .vai button{min-height:44px;padding:2px;font-size:12.5px}
 .cel-msg{display:flex;gap:4px}
 .cel-msg button{background:var(--mesa2)}
 .cel-msg button:first-child{flex:1;text-align:left;font-size:14px;line-height:1.3}
@@ -336,7 +342,7 @@ body.cel-jogo{overflow:hidden}
 .cel-quem b{font:600 18px/1.1 "Barlow Condensed";margin-right:auto;text-shadow:0 1px 3px #000}
 .cel-quem button{min-height:40px}
 .cel-campo .topo{grid-template-columns:minmax(0,1fr) auto}
-.cel-campo .topo .zona:last-child{max-width:calc(var(--cw)*2 + 24px)}
+.cel-campo .topo:not(.so) .zona:last-child{max-width:calc(var(--cw)*2 + 24px)}
 .cel-campo .zona{padding-top:16px}
 .cel-campo .girar{width:30px;height:30px;font-size:16px}
 .cel-campo .girar::after{content:"";position:absolute;inset:-6px}
@@ -375,12 +381,8 @@ body.cel-jogo{overflow:hidden}
 .gaveta label input{width:22px;height:22px}
 /* deitado: controles na coluna da direita, para o campo ficar com a altura */
 @media(min-width:560px) and (max-height:480px){
-  .cel-mesa{--cw:54px;--ch:75px;grid-template-columns:minmax(0,1fr) 136px;grid-template-rows:auto auto auto minmax(0,1fr) auto;
-    grid-template-areas:"topo lado" "avisos lado" "pilha lado" "campo lado" "mao lado"}
-  .cel-pilha{grid-template-columns:auto minmax(0,1fr) auto;padding:3px 8px}
-  .cel-pilha .dita{grid-column:auto;max-width:180px;white-space:normal}
-  .cel-pilha .cartas{--cw:40px;--ch:56px}
-  .cel-pilha .pri{min-height:44px}
+  .cel-mesa{--cw:54px;--ch:75px;grid-template-columns:minmax(0,1fr) 136px;grid-template-rows:auto auto minmax(0,1fr) auto;
+    grid-template-areas:"topo lado" "avisos lado" "campo lado" "mao lado"}
   .cel-op{min-height:40px}
   .cel-menu{min-height:40px}
   .cel-status{grid-area:lado;align-self:start;flex-direction:column;align-items:stretch;gap:2px;font-size:14px;padding:6px 8px 0}
@@ -455,6 +457,12 @@ const ZONAS = { campo: 'Campo de batalha', mao: 'Mão', cemiterio: 'Cemitério',
 /* ---------- 2. Estado e salvamento ---------- */
 const CHAVE_ESTADO = 'mesaCommander.estado.v1';
 const CHAVE_CACHE = 'mesaCommander.cartas.v1';
+// Formato da partida: estado.formato = 'standard'; sem o campo (partidas antigas) é Commander.
+const standard = () => estado.formato === 'standard';
+const vidaInicial = () => standard() ? 20 : 40;
+// O primeiro mulligan é grátis no Commander e nas mesas de 3 ou 4; no Standard 1x1, não.
+const mulligansGratis = () => standard() && estado.jogadores.length < 3 ? 0 : 1;
+const cartasParaOFundo = n => Math.max(0, (n || 0) - mulligansGratis());
 
 function novoJogador(nome, maoOculta) {
   return {
@@ -704,24 +712,31 @@ function montarFicha(nome, pt, cor, dados) {
 // Ordem das etapas (importa): quantidade → marcas de foil → (SET) número → etiquetas restantes.
 // Nomes com "//" (virar, aventura, prepare, dividida) ficam inteiros: quem busca sabe usar só a face da frente.
 // Cada item sai como { nome, qtd, cmd, set, num }; set/num só vêm quando a linha os traz.
-function lerLista(txt) {
-  let secao = 'deck';
+// opc.reserva: devolve só a reserva (sideboard) em vez do deck. opc.standard: a linha em branco depois de 60 cartas
+// também separa a reserva (listas sem o título "Sideboard"), e o companheiro do Arena, que já vem na reserva, não entra no deck.
+function lerLista(txt, opc = {}) {
+  let secao = 'deck', lidas = 0;
+  const temReserva = /^\W*(sideboard|side)\b|^SB:/im.test(txt);
   const mapa = new Map();
   for (let l of String(txt).split(/\r?\n/)) {
     l = l.trim();
-    if (!l) continue;
+    if (!l) { if (opc.standard && !temReserva && secao === 'deck' && lidas >= 60) secao = 'lado'; continue; }
     const cab = l.replace(/^[\/#\s]+/, '').toLowerCase().replace(/[:\s]+$/, '').replace(/\s*\(\d+\)$/, '');
     if (/^(commander|commanders|comandante|comandantes)$/.test(cab)) { secao = 'cmd'; continue; }
+    if (opc.standard && cab === 'companion') { secao = 'fora'; continue; }
     if (/^(deck|main|mainboard|maindeck|baralho|library|grimorio|grimório|companion|lands|creatures|spells)$/.test(cab)) { secao = 'deck'; continue; }
-    if (/^(sideboard|side|maybeboard|maybe|considering|tokens?|fichas)$/.test(cab)) { secao = 'fora'; continue; }
+    if (/^(sideboard|side)$/.test(cab)) { secao = 'lado'; continue; }
+    if (/^(maybeboard|maybe|considering|tokens?|fichas)$/.test(cab)) { secao = 'fora'; continue; }
     if (/^(\/\/|#)/.test(l)) continue;
     let sec = secao;
     const pref = l.match(/^(SB|MB):\s*(.*)$/i);
-    if (pref) { sec = /^sb$/i.test(pref[1]) ? 'fora' : 'deck'; l = pref[2]; }
+    if (pref) { sec = /^sb$/i.test(pref[1]) ? 'lado' : 'deck'; l = pref[2]; }
     if (sec === 'fora') continue;
     let qtd = 1, nome = l;
     const m = l.match(/^(\d+)\s*x?\s+(.+)$/i);
     if (m) { qtd = +m[1]; nome = m[2]; }
+    if (sec !== 'lado') lidas += qtd;
+    if ((sec === 'lado') !== !!opc.reserva) continue;
     const ehCmd = sec === 'cmd' || /\*cmdr\*|\[(commander|cmdr)\b[^\]]*\]|\(cmdr\)/i.test(nome);
     // 2) marcas de foil (*F*, *Foil*, *E*) e demais *...*; categorias do Archidekt (^Tag^)
     nome = nome.replace(/\*[^*]*\*/g, ' ').replace(/\^[^^]*\^/g, ' ').replace(/\s+/g, ' ').trim();
@@ -923,10 +938,10 @@ function comprar(ji, n = 1) {
   for (let k = 0; k < n && jog.zonas.grimorio.length; k++) jog.zonas.mao.push(jog.zonas.grimorio.shift());
 }
 
-// Volta o jogador ao zero (zonas vazias, 40 de vida, sem marcadores); mantém nome, controle e a lista do deck.
+// Volta o jogador ao zero (zonas vazias, vida do formato, sem marcadores); mantém nome, controle e a lista do deck.
 function zerarJogador(jog) {
   jog.zonas = { grimorio: [], mao: [], campo: [], cemiterio: [], exilio: [], comando: [] };
-  jog.vida = 40; jog.veneno = 0; jog.mulligans = 0; jog.radiacao = 0; jog.anel = 0; jog.bencao = false; jog.danoCmd = {}; jog.maoQtd = 0;
+  jog.vida = vidaInicial(); jog.veneno = 0; jog.mulligans = 0; jog.radiacao = 0; jog.anel = 0; jog.bencao = false; jog.danoCmd = {}; jog.maoQtd = 0;
 }
 
 function comecarPartida() {
@@ -948,7 +963,7 @@ function comecarPartida() {
   estado.fase = 'jogo'; estado.turno = 1; estado.vez = 0; estado.log = [];
   estado.pilha = []; estado.mensagens = []; delete estado.etapa; estado.monarca = null; estado.prioridade = null;
   estado.decisaoMao = estado.jogadores.map(() => 'pendente'); // etapa de mulligan: cada um decide se fica com a mão
-  registrar('Partida começou: grimórios embaralhados e 7 cartas na mão de cada jogador');
+  registrar(`Partida${standard() ? ' de Standard (20 de vida)' : ''} começou: grimórios embaralhados e 7 cartas na mão de cada jogador`);
 }
 
 function derrotado(jog) {
@@ -1027,10 +1042,55 @@ function render() {
     renderMesa();
     // no celular quem rola são as áreas, não a página: cada uma volta para onde estava, se ainda mostra a mesma coisa
     for (const [q, k, y] of rolagem) if (y && $(q)?.dataset.k === k) $(q).scrollTop = y;
+    // carta nova na pilha: a mesa volta ao começo, onde a pilha está
+    const topoPilha = estado.pilha?.at(-1)?.uid, cresceu = (estado.pilha?.length || 0) > (ui.pilhaVista?.n || 0) || (topoPilha && ui.pilhaVista && topoPilha !== ui.pilhaVista.u && estado.pilha.length === ui.pilhaVista.n);
+    if (cresceu && $('.cel-campo')) $('.cel-campo').scrollTop = 0;
+    ui.pilhaVista = { n: estado.pilha?.length || 0, u: topoPilha };
     if (mc && $('.cel-mao .cartas')) $('.cel-mao .cartas').scrollLeft = mc;
     if (mx && $('.mao-fixa .cartas')) $('.mao-fixa .cartas').scrollLeft = mx;
     completarFichas(); completarLealdade(); pedirVotosIA();
     { const f = $('.painel-ia .feed'); if (f) f.scrollTop = lendo ?? f.scrollHeight; }
+  }
+}
+
+// Avisos do Standard: não impedem de jogar, só mostram o que conferir
+const copiasLivres = c => /\bBasic\b.*\bLand\b/.test(c.tipo) || /a deck can have/i.test(c.texto || '');
+function avisosStandard(jog, total) {
+  const av = [], lado = jog.reserva || 0;
+  if (total < 60) av.push('O Standard pede pelo menos 60 cartas no deck.');
+  if (lado > 15) av.push(`A reserva pode ter até 15 cartas (há ${lado}).`);
+  const cartas = jog.itens.map(it => ({ it, c: cache.cartas[idPorNome(it.nome)] })).filter(x => x.c);
+  const muitas = cartas.filter(x => x.it.qtd > 4 && !copiasLivres(x.c)).map(x => `${x.it.qtd}x ${x.c.nome}`);
+  if (muitas.length) av.push(`Mais de 4 cópias: ${muitas.join(', ')}.`);
+  const fora = cartas.filter(x => x.c.std && x.c.std !== 'legal').map(x => x.c.nome + (x.c.std === 'banned' ? ' (banida)' : ''));
+  if (fora.length) av.push(`Fora do Standard, segundo o Scryfall: ${fora.join(', ')}.`);
+  if (cartas.some(x => !x.c.std)) av.push('Não consegui conferir no Scryfall quais cartas valem no Standard. Carregue o deck de novo para tentar.');
+  return av;
+}
+// Pergunta ao Scryfall quais cartas do deck valem hoje no Standard (as coleções mudam: confere a cada carga)
+async function conferirStandard(jog) {
+  const ids = [...new Set(jog.itens.map(i => idPorNome(i.nome)).filter(id => cache.cartas[id]))];
+  try {
+    for (let i = 0; i < ids.length; i += 75) {
+      const d = await pedirColecao(ids.slice(i, i + 75).map(id => ({ id })));
+      d.data.forEach(c => { if (cache.cartas[c.id]) cache.cartas[c.id].std = c.legalities?.standard; });
+      if (i + 75 < ids.length) await espera(120);
+    }
+  } catch (_) { /* sem resposta: resumoDeck avisa que não conferiu */ }
+}
+// Cada formato guarda a sua lista: trocar de Commander para Standard e voltar não perde nenhuma das duas
+const CAMPOS_DECK = { lista: '', itens: [], comandantes: [], naoEncontradas: [], tokensIgnorados: undefined, reserva: 0 };
+function trocarFormato(novo) {
+  const antigo = standard() ? 'standard' : 'commander';
+  if (novo === antigo) return;
+  if (novo === 'standard') estado.formato = 'standard'; else delete estado.formato;
+  for (const jog of estado.jogadores) {
+    const d = jog.decks ||= {}, outro = d[novo] || {};
+    d[antigo] = Object.fromEntries(Object.keys(CAMPOS_DECK).map(k => [k, jog[k]]));
+    for (const k in CAMPOS_DECK) jog[k] = outro[k] ?? structuredClone(CAMPOS_DECK[k]);
+    delete d[novo];
+    if (jog.itens.some(i => !idPorNome(i.nome) && !jog.naoEncontradas.includes(i.nome))) jog.itens = []; // cartas de outro aparelho: carregar de novo
+    jog.vida = vidaInicial();
   }
 }
 
@@ -1040,22 +1100,23 @@ function resumoDeck(jog) {
   let ter = 0, cri = 0;
   jog.itens.forEach(it => { const c = cache.cartas[idPorNome(it.nome)]; if (!c) return;
     if (/\bLand\b/.test(c.tipo)) ter += it.qtd; else if (/Creature/.test(c.tipo)) cri += it.qtd; });
-  const okQtd = total === 100;
+  const okQtd = total === 100, std = standard(), avisos = std ? avisosStandard(jog, total) : [];
   const cmdNomes = jog.comandantes.map(id => cache.cartas[id]?.nome).filter(Boolean);
   return `
-    <div class="${okQtd ? 'bom' : 'mau'}">${total} cartas${okQtd ? '' : ' (o Commander pede 100, com o comandante)'}</div>
-    <div class="${cmdNomes.length ? 'bom' : 'mau'}">${cmdNomes.length ? 'Comandante: ' + esc(cmdNomes.join(' + ')) : 'Escolha o comandante abaixo'}</div>
+    ${std ? `<div class="${total >= 60 ? 'bom' : 'mau'}">${total} cartas${jog.reserva ? ` · reserva ${jog.reserva}` : ''}</div>${avisos.map(a => `<div class="mau">${esc(a)}</div>`).join('')}` : `<div class="${okQtd ? 'bom' : 'mau'}">${total} cartas${okQtd ? '' : ' (o Commander pede 100, com o comandante)'}</div>
+    <div class="${cmdNomes.length ? 'bom' : 'mau'}">${cmdNomes.length ? 'Comandante: ' + esc(cmdNomes.join(' + ')) : 'Escolha o comandante abaixo'}</div>`}
     <div class="sutil">${ter} terrenos · ${cri} criaturas · ${total - ter - cri} outras</div>
     ${jog.naoEncontradas.length ? `<div class="mau">Não achei no Scryfall: ${esc(jog.naoEncontradas.join(', '))}. Confira a grafia (pode colar com o "//" das cartas de dois nomes) e carregue de novo.</div>` : ''}
     ${jog.tokensIgnorados?.length ? `<div class="sutil">Ignorei fichas/emblemas da lista: ${esc(jog.tokensIgnorados.join(', '))}. Eles aparecem na partida pelo botão "Criar ficha".</div>` : ''}`;
 }
 
+const deckPronto = jog => !!jog.itens.length && (standard() || !!jog.comandantes.length);
 function renderPrep() {
   const html = estado.jogadores.map((jog, ji) => {
     const lendarias = jog.itens.map(it => cache.cartas[idPorNome(it.nome)]).filter(c => c && c.podeComandar);
     const opcoes = sel => `<option value="">${sel === 1 ? 'Sem parceiro' : 'Escolher…'}</option>` + lendarias.map(c =>
       `<option value="${esc(c.id)}" ${jog.comandantes[sel] === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
-    const ok = jog.itens.length && jog.comandantes.length;
+    const ok = deckPronto(jog);
     return `<section class="cx vaga">
       <h2><span>Jogador ${ji + 1}</span><span class="estado-vaga ${ok ? 'ok' : ''}">${ok ? 'Pronto' : 'Escolher deck'}</span>${estado.jogadores.length > 2 ? `<button class="min" data-a="removerVaga" data-j="${ji}" aria-label="Remover ${esc(jog.nome)} da mesa">Remover</button>` : ''}</h2>
       <label>Nome <input data-campo="nome" data-j="${ji}" value="${esc(jog.nome)}" style="flex:1"></label>
@@ -1069,23 +1130,26 @@ function renderPrep() {
           ? (chaveDe(motorDe(ji)) ? 'Chave da API configurada.' : 'Configure a chave dessa IA no botão IA.')
           : `Crie a partida online (abaixo) e ligue o conector no claude.ai ou no ChatGPT.${porVaga().length > 1 ? ` Use o endereço da vaga ${ji + 1} (termina em /j${ji + 1}).` : ''}`}${iasNaMesa().length > 1 ? ' Com mais de uma IA, você media a partida e repassa as falas entre elas.' : ''}</span>`
         : `<label><input type="checkbox" data-campo="maoOculta" data-j="${ji}" ${jog.maoOculta ? 'checked' : ''}> Mão oculta (oponente que joga pela conversa)</label>`}
-      <details class="lista-deck" ${ok && !jog.naoEncontradas.length ? '' : 'open'}><summary>Lista do deck</summary><textarea data-campo="lista" data-j="${ji}" placeholder="Commander&#10;1 Dina, Soul Steeper&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;10 Swamp&#10;…">${esc(jog.lista)}</textarea>
+      <details class="lista-deck" ${ok && !jog.naoEncontradas.length ? '' : 'open'}><summary>Lista do deck</summary><textarea data-campo="lista" data-j="${ji}" placeholder="${standard() ? 'Deck&#10;4 Llanowar Elves&#10;24 Forest&#10;…&#10;&#10;Sideboard&#10;2 Duress' : 'Commander&#10;1 Dina, Soul Steeper&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;10 Swamp&#10;…'}">${esc(jog.lista)}</textarea>
       <div class="acoes"><button class="pri" data-a="carregar" data-j="${ji}">Carregar deck</button></div></details>
       <div class="chk" id="chk${ji}">${resumoDeck(jog)}</div>
-      ${jog.itens.length ? `<div class="form">
+      ${jog.itens.length && !standard() ? `<div class="form">
         <label>Comandante <select data-campo="cmd0" data-j="${ji}">${opcoes(0)}</select></label>
         <label>Parceiro <select data-campo="cmd1" data-j="${ji}">${opcoes(1)}</select></label></div>` : ''}
     </section>`;
   }).join('');
-  const pronto = estado.jogadores.every(j => j.itens.length && j.comandantes.length);
+  const pronto = estado.jogadores.every(deckPronto);
   const vagas = Array.from({ length: 4 - estado.jogadores.length }, (_, k) => `<section class="cx vaga vazia">
       <h2><span>Vaga ${estado.jogadores.length + k + 1}</span><span class="estado-vaga">Vazia</span></h2>
       <span class="sutil">Adicionar oponente (opcional):</span>
       <div class="acoes"><button data-a="adicionarVaga" data-v="humano">Uma pessoa</button><button data-a="adicionarVaga" data-v="api">IA pela chave</button><button data-a="adicionarVaga" data-v="conector">IA pelo conector</button></div>
     </section>`).join('');
-  const falta = estado.jogadores.filter(j => !j.itens.length || !j.comandantes.length).map(j => j.nome);
+  const falta = estado.jogadores.filter(j => !deckPronto(j)).map(j => j.nome);
   const nChave = iasNaMesa().filter(ehIAdaChave).length;
-  $('#app').innerHTML = `<div class="prep">${html}${vagas}
+  const btFormato = (v, nome) => { const on = (v === 'standard') === standard(); return `<button class="${on ? 'pri' : ''}" data-a="formato" data-v="${v}" aria-pressed="${on}">${nome}</button>`; };
+  const formato = `<section class="formato" aria-label="Formato da partida"><b>Formato</b>${btFormato('commander', 'Commander')}${btFormato('standard', 'Standard')}
+    <span class="sutil">${standard() ? '20 de vida, sem comandante. Deck de 60 cartas ou mais, até 4 cópias de cada.' : '40 de vida, com comandante. Deck de 100 cartas.'} Cada formato guarda as suas listas.</span></section>`;
+  $('#app').innerHTML = `<div class="prep">${formato}${html}${vagas}
     <section class="cx" id="cartaoOnline" style="grid-column:1/-1"><h2>Partida online (opcional)</h2>${htmlOnline()}</section>
     <div class="rodape-prep">
       <button class="pri" data-a="comecar" ${pronto ? '' : 'disabled'}>Começar partida</button>
@@ -1146,7 +1210,7 @@ function htmlVida(ji) {
   const jog = J(ji);
   return `<div class="vida">
         <div class="bt"><button data-a="vida" data-j="${ji}" data-d="-5">−5</button><button data-a="vida" data-j="${ji}" data-d="-1">−1</button></div>
-        <div class="v num" style="color:${jog.vida <= 10 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</div>
+        <div class="v num" style="color:${jog.vida <= vidaInicial() / 4 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</div>
         <div class="bt"><button data-a="vida" data-j="${ji}" data-d="5">+5</button><button data-a="vida" data-j="${ji}" data-d="1">+1</button></div>
       </div>`;
 }
@@ -1159,7 +1223,7 @@ function htmlContadores(ji) {
       <span class="cnt"><button data-a="cmd" data-j="${ji}" data-k="${esc(k)}" data-d="-1">−</button><span class="num" style="color:${v >= 21 ? 'var(--perigo)' : 'inherit'}">${v}</span><button data-a="cmd" data-j="${ji}" data-k="${esc(k)}" data-d="1">+</button></span></div>`;
   })).join('');
   return `<div class="linhas">
-        <div class="sutil">Dano de comandante recebido (21 derrota)</div>${linhasCmd || '<span class="sutil">—</span>'}
+        ${standard() ? '' : `<div class="sutil">Dano de comandante recebido (21 derrota)</div>${linhasCmd || '<span class="sutil">—</span>'}`}
         <div class="linha"><span>Radiação</span><span class="cnt"><button data-a="status" data-j="${ji}" data-s="radiacao" data-d="-1">−</button><span class="num">${jog.radiacao || 0}</span><button data-a="status" data-j="${ji}" data-s="radiacao" data-d="1">+</button></span></div>
         <div class="linha"><span title="Vezes que o Anel tentou (0 a 4)">Anel te tenta</span><span class="cnt"><button data-a="status" data-j="${ji}" data-s="anel" data-d="-1">−</button><span class="num">${jog.anel || 0}</span><button data-a="status" data-j="${ji}" data-s="anel" data-d="1">+</button></span></div>
         <div class="acoes"><button class="${jog.bencao ? 'pri' : ''}" data-a="status" data-j="${ji}" data-s="bencao" aria-pressed="${!!jog.bencao}">Bênção da cidade</button><button class="${estado.monarca === ji ? 'pri' : ''}" data-a="status" data-j="${ji}" data-s="monarca" aria-pressed="${estado.monarca === ji}">Monarca</button></div>
@@ -1202,8 +1266,8 @@ function htmlJogador(ji, opc = {}) {
       ${htmlAcoes(ji)}${opc.compacto ? '</details>' : ''}
     </div>
     <div class="campo${arte ? ' com-arte' : ''}">${arte}
-      <div class="topo">
-        <div class="zona" data-dz="comando" data-dj="${ji}"><span class="rot">Comando</span><div class="cartas">${jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join('') || '<span class="vazio">Vazia</span>'}</div></div>
+      <div class="topo${standard() ? ' so' : ''}">
+        ${standard() ? '' : `<div class="zona" data-dz="comando" data-dj="${ji}"><span class="rot">Comando</span><div class="cartas">${jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join('') || '<span class="vazio">Vazia</span>'}</div></div>`}
         <div class="zona" data-dz="campo" data-dj="${ji}"><span class="rot">Campo de batalha</span><div class="cartas">${lista(naoTerrenos, 'Nenhuma permanente')}</div></div>
       </div>
       <div class="zona" data-dz="campo" data-dj="${ji}"><span class="rot">Terrenos (${terrenos.length})</span><div class="cartas">${lista(terrenos, 'Nenhum terreno')}</div></div>
@@ -1273,13 +1337,13 @@ function htmlFaixaMulligan() {
   const d = estado.decisaoMao;
   if (!d || !d.includes('pendente')) return '';
   const linhas = estado.jogadores.map((j, i) => {
-    const feito = d[i] === 'ficou', fundo = Math.max(0, (j.mulligans || 0) - 1);
+    const feito = d[i] === 'ficou', fundo = cartasParaOFundo(j.mulligans);
     const meu = j.controle !== 'ia';
     return `<div class="linha-d"><b>${esc(j.nome)}${j.mulligans ? ` · ${j.mulligans} mulligan(s)` : ''}</b>
       ${feito ? '<span class="sutil">✓ ficou com a mão</span>' : meu ? `<button class="pri" data-a="ficarMao" data-j="${i}">Ficar com a mão</button>${j.maoOculta ? '' : `<button data-a="mulligan" data-j="${i}">Mulligan</button>`}` : '<span class="sutil">decidindo…</span>'}
       ${!feito && fundo ? `<span class="sutil">mande ${fundo} carta(s) ao fundo antes de ficar</span>` : ''}</div>`;
   }).join('');
-  return `<section class="faixa" aria-label="Mulligan"><b>Mulligan — o primeiro é grátis; cada um a mais manda 1 carta ao fundo</b>${linhas}</section>`;
+  return `<section class="faixa" aria-label="Mulligan"><b>Mulligan — ${mulligansGratis() ? 'o primeiro é grátis; cada um a mais manda 1 carta ao fundo' : 'cada um manda 1 carta da mão ao fundo'}</b>${linhas}</section>`;
 }
 // A pessoa passou a vez, mas o Claude ainda pode responder no fim do turno
 function htmlFaixaPrioridade() {
@@ -1473,9 +1537,9 @@ function htmlCampoCelular(ji, eu) {
   const pilha = (z, rot, n) => `<button class="pilha" data-a="pilha" data-j="${ji}" data-z="${z}">${rot} <span class="q">${n}</span></button>`;
   const cab = ji !== eu ? `<div class="cel-quem"><b>Mesa de ${esc(jog.nome)}</b>${der ? `<span class="selo">${der}</span>` : ''}<button class="min" data-a="gaveta" data-g="vida" data-j="${ji}">Vida</button><button class="min" data-a="gaveta" data-g="acoes" data-j="${ji}">Ações</button>${eu !== null ? '<button class="min pri" data-a="celFoco">Voltar</button>' : ''}</div>`
     : der ? `<div><span class="selo">${der}</span></div>` : '';
-  return `<div class="cel-area ${arte ? 'com-arte' : ''}">${arte}<div class="cel-campo campo" data-k="${ji}">${cab}
+  return `<div class="cel-area ${arte ? 'com-arte' : ''}">${arte}<div class="cel-campo campo" data-k="${ji}">${htmlPilhaCelular()}${cab}
     ${zona('campo', 'Campo de batalha', htmlCartasJuntas(ji, outras), 'Nenhuma permanente')}
-    <div class="topo">${zona('campo', `Terrenos (${terrenos.length})`, htmlCartasJuntas(ji, terrenos), 'Nenhum terreno')}${zona('comando', 'Comando', jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join(''), 'Vazia')}</div>
+    <div class="topo${standard() ? ' so' : ''}">${zona('campo', `Terrenos (${terrenos.length})`, htmlCartasJuntas(ji, terrenos), 'Nenhum terreno')}${standard() ? '' : zona('comando', 'Comando', jog.zonas.comando.map(x => htmlCarta(ji, x, { imposto: true })).join(''), 'Vazia')}</div>
     ${reveladas.length ? `<div class="mao"><span class="sutil">Reveladas da mão</span><div class="cartas">${reveladas.map(x => htmlCarta(ji, x)).join('')}</div></div>` : ''}
     <div class="cel-pilhas">${pilha('grimorio', 'Grimório', grimorio)}${pilha('cemiterio', 'Cemitério', jog.zonas.cemiterio.length)}${pilha('exilio', 'Exílio', jog.zonas.exilio.length)}</div></div></div>`;
 }
@@ -1496,11 +1560,14 @@ function htmlPasso() {
   const prox = ETAPAS[ETAPAS.findIndex(e => e[0] === estado.etapa) + 1];
   return prox ? `<button class="passo pri" data-a="fase"${estado.prioridade ? ' disabled' : ''}>Ir para: ${esc(prox[1])}</button>` : `<button class="passo pri" data-a="passar"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button>`;
 }
-// A pilha tem uma seção só dela, acima da mesa: a do topo vem primeiro; tocar numa carta abre a janela com os destinos
+// A pilha é a primeira seção da mesa e rola com ela: a do topo vem primeiro, cada carta com os seus destinos
 function htmlPilhaCelular() {
-  const itens = [...(estado.pilha || [])].reverse(), topo = itens[0]; if (!topo) return '';
-  return `<section class="cel-pilha" aria-label="Pilha"><div class="dita"><b>Pilha (${itens.length})</b> ${esc(nomeDe(topo))}${topo.alvo ? ' → ' + esc(topo.alvo) : ''}</div>
-    <div class="cartas">${itens.map(p => `<div data-a="verPilha" data-u="${esc(p.uid)}" title="${esc(nomeDe(p))}">${htmlCarta(p.dono, p, { estatica: true })}</div>`).join('')}</div><button class="pri" data-a="resolverAuto">Resolver</button></section>`;
+  const itens = [...(estado.pilha || [])].reverse(); if (!itens.length) return '';
+  const vai = [['campo', 'Campo'], ['cemiterio', 'Cemitério'], ['exilio', 'Exílio'], ['mao', 'Mão']];
+  return `<section class="cel-pilha" aria-label="Pilha"><div class="cab"><b>Pilha (${itens.length})</b><button class="pri" data-a="resolverAuto">Resolver o topo</button></div>
+    ${itens.map(p => `<div class="item"><div class="ver" data-a="verPilha" data-u="${esc(p.uid)}" title="Ver a carta">${htmlCarta(p.dono, p, { estatica: true })}</div>
+      <div><div class="dita"><b>${esc(nomeDe(p))}</b> <span class="sutil">${esc(J(p.dono)?.nome || '')}${p.alvo ? ' → ' + esc(p.alvo) : ''}</span></div>
+      <div class="vai">${vai.map(([d, r]) => `<button data-a="resolverPilha" data-u="${esc(p.uid)}" data-d="${d}">${r}</button>`).join('')}</div></div></div>`).join('')}</section>`;
 }
 const TITULO_GAVETA = { vida: 'Vida e contadores', acoes: 'Ações', menu: 'Menu', chat: 'Chat da mesa' };
 function htmlGaveta() {
@@ -1534,7 +1601,7 @@ function renderCelular() {
   const ops = estado.jogadores.map((_, i) => i).filter(i => i !== eu);
   const chip = i => {
     const jog = J(i), der = derrotado(jog), mao = jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length;
-    return `<button class="cel-op ${estado.vez === i ? 'vez' : ''} ${foco === i ? 'foco' : ''} ${der ? 'fora' : ''}" data-a="celFoco" data-j="${i}" aria-pressed="${foco === i}" aria-label="Mesa de ${esc(jog.nome)}, vida ${jog.vida}"><b>${esc(jog.nome)}${estado.monarca === i ? ' 👑' : ''}</b><small>${der ? esc(der) : resumoContadores(i) || `mão ${mao}`}</small><span class="num" style="color:${jog.vida <= 10 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</span></button>`;
+    return `<button class="cel-op ${estado.vez === i ? 'vez' : ''} ${foco === i ? 'foco' : ''} ${der ? 'fora' : ''}" data-a="celFoco" data-j="${i}" aria-pressed="${foco === i}" aria-label="Mesa de ${esc(jog.nome)}, vida ${jog.vida}"><b>${esc(jog.nome)}${estado.monarca === i ? ' 👑' : ''}</b><small>${der ? esc(der) : resumoContadores(i) || `mão ${mao}`}</small><span class="num" style="color:${jog.vida <= vidaInicial() / 4 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</span></button>`;
   };
   const pergunta = ia.rodando && ia.pergunta && ui.gaveta?.t !== 'chat' ? `<section class="painel-ia">${htmlControleIA(ia.ji)}</section>` : '';
   const avisos = [pergunta || htmlUltimaFala(), htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaVotacao(), htmlFaixaCombate()].join('');
@@ -1543,7 +1610,6 @@ function renderCelular() {
     <div class="cel-topo">${ops.map(chip).join('')}<button class="cel-menu ${sync.status === 'offline' ? 'alerta' : ''}" data-a="gaveta" data-g="menu" aria-label="Menu">⋮</button></div>
     <div class="cel-status"><span>T${estado.turno} · ${estado.vez === eu && pessoas().length < 2 ? '<b>sua vez</b>' : `vez de <b>${esc(J(estado.vez).nome)}</b>`}${estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : ''}</span><button class="min" data-a="desfazer"${!pilhaDesfazer.length || iaAgindo() ? ' disabled' : ''}>Desfazer</button></div>
     <div class="cel-avisos" data-k="avisos">${avisos}</div>
-    ${htmlPilhaCelular()}
     ${htmlCampoCelular(foco, eu)}
     ${htmlMaoCelular(eu)}
     <div class="cel-barra"><button data-a="gaveta" data-g="vida" data-j="${base}" aria-label="Vida ${J(base).vida}: abrir vida e contadores"><span class="num" style="color:${J(base).vida <= 10 ? 'var(--perigo)' : 'inherit'}">${J(base).vida}</span>${resumo || 'vida'}</button>
@@ -1954,18 +2020,18 @@ function estadoParaIA(ji) {
   const grande = mesaGrande();
   const lado = (jog, ehEu) => ({
     nome: jog.nome, ...(grande ? { vaga: `j${estado.jogadores.indexOf(jog) + 1}`, ...(derrotado(jog) ? { derrotado: derrotado(jog) } : {}) } : {}), vida: jog.vida, veneno: jog.veneno, radiacao: jog.radiacao || 0, tentacoesDoAnel: jog.anel || 0, bencaoDaCidade: !!jog.bencao,
-    monarca: estado.monarca === estado.jogadores.indexOf(jog), danoDeComandanteRecebido: danoCmdRecebido(jog),
+    monarca: estado.monarca === estado.jogadores.indexOf(jog), ...(standard() ? {} : { danoDeComandanteRecebido: danoCmdRecebido(jog) }),
     ...(ehEu ? { mao: jog.zonas.mao.map(x => cartaParaIA(jog, x, true)) }
       : { cartasNaMao: jog.maoOculta ? jog.maoQtd : jog.zonas.mao.length,
           ...(jog.zonas.mao.some(x => x.revelada) ? { maoRevelada: jog.zonas.mao.filter(x => x.revelada).map(x => cartaParaIA(jog, x, true)) } : {}) }),
     cartasNoGrimorio: jog.maoOculta ? Math.max(0, jog.zonas.grimorio.length - jog.maoQtd) : jog.zonas.grimorio.length,
-    zonaDeComando: jog.zonas.comando.map(x => cartaParaIA(jog, x, true)),
+    ...(standard() ? {} : { zonaDeComando: jog.zonas.comando.map(x => cartaParaIA(jog, x, true)) }),
     campo: jog.zonas.campo.map(x => cartaParaIA(jog, x, true)),
     cemiterio: jog.zonas.cemiterio.map(x => ({ uid: x.uid, nome: nomeDe(x) })),
     exilio: jog.zonas.exilio.map(x => ({ uid: x.uid, nome: nomeDe(x) }))
   });
   return JSON.stringify({
-    turno: estado.turno, vezDe: J(estado.vez).nome, ehSuaVez: estado.vez === ji,
+    ...(standard() ? { formato: 'Standard' } : {}), turno: estado.turno, vezDe: J(estado.vez).nome, ehSuaVez: estado.vez === ji,
     ...(grande ? { ordemDosTurnos: estado.jogadores.map(j => j.nome) } : { primeiroTurnoDeQuemComeca: estado.turno === 1 && estado.vez === 0 }),
     voce: lado(J(ji), true),
     ...(grande ? { oponentes: outrosDe(ji).map(i => lado(J(i), false)) } : { oponente: lado(J(outrosDe(ji)[0]), false) }),
@@ -1979,9 +2045,9 @@ function estadoParaIA(ji) {
 }
 
 // ---- Instruções e ferramentas (tool use estrito: a mesa só aceita ações bem formadas) ----
-const PROMPT_IA = `Você é {NOME} e está jogando Magic: The Gathering no formato Commander {FORMATO}
+const PROMPT_IA = `Você é {NOME} e está jogando Magic: The Gathering no formato {JOGO} {FORMATO}
 
-Regras: siga as regras oficiais de Commander{DUELO}. 40 de vida; perde quem chega a 0 de vida, a 10 de veneno ou a 21 de dano de combate de um mesmo comandante. Imposto de comandante: +2 de mana genérica por cada vez que ele já foi conjurado da zona de comando (o campo impostoAPagar já traz o valor). {COMPRA} Um terreno por turno, salvo efeito. Mão máxima de 7 no fim do turno. O texto oracle das cartas é a verdade; se não tiver certeza do que uma carta faz, use ler_carta. Não invente cartas nem efeitos.
+Regras: siga as regras oficiais de {JOGO}{DUELO}. {REGRAS} {COMPRA} Um terreno por turno, salvo efeito. Mão máxima de 7 no fim do turno. O texto oracle das cartas é a verdade; se não tiver certeza do que uma carta faz, use ler_carta. Não invente cartas nem efeitos.
 
 Como a mesa funciona: ela não aplica regras nem controla mana. Cada ferramenta muda a mesa na hora e a pessoa vê tudo. Pague os custos você mesmo, virando terrenos ou outras fontes de mana com virar_carta, e acompanhe a mana que ainda tem. Permanentes vão da mão para o campo com mover_carta. Instantâneas e feitiços vão da mão para o cemitério (ou exílio, se a carta mandar) e você aplica o efeito com as outras ferramentas. Fichas nascem com criar_ficha. Sempre se refira às cartas pelo uid que a mesa mostra.
 
@@ -1989,7 +2055,7 @@ O que é oculto: do oponente você vê só quantas cartas ele tem na mão e no g
 
 A sua vez, nesta ordem: desvirar_tudo; comprar 1{SALVO}; fase principal (terreno, mágicas); combate; segunda fase principal; no fim, descarte até ficar com 7 e chame encerrar com passar_vez = true. Lembre e aplique os gatilhos de manutenção, de compra e de fim de turno das suas cartas.
 
-Combate na sua vez: declare os atacantes com atacar (ele já vira, salvo virar=false por vigilância; a pessoa vê "atacando" na carta). A pessoa marca na mesa quem bloqueia cada atacante: leia o campo combate de ver_mesa. Use perguntar_jogador só se ela ainda não tiver marcado os bloqueios ou para saber se ela responde com algo. Com os bloqueios, resolva tudo você mesmo: dano no oponente com ajustar_contador, ou com dano_de_comandante quando quem bate é o seu comandante (nunca registre o mesmo dano nas duas); criaturas mortas dos dois lados vão para o cemitério com mover_carta. Na sua vez, quem registra o resultado do combate é você.
+Combate na sua vez: declare os atacantes com atacar (ele já vira, salvo virar=false por vigilância; a pessoa vê "atacando" na carta). A pessoa marca na mesa quem bloqueia cada atacante: leia o campo combate de ver_mesa. Use perguntar_jogador só se ela ainda não tiver marcado os bloqueios ou para saber se ela responde com algo. Com os bloqueios, resolva tudo você mesmo: dano no oponente com ajustar_contador{DANOCMD}; criaturas mortas dos dois lados vão para o cemitério com mover_carta. Na sua vez, quem registra o resultado do combate é você.
 
 Na vez do oponente: ele joga sozinho e registra o resultado do combate dele. Você entra quando ele fala com você: veja os atacantes dele no campo combate de ver_mesa e declare os bloqueios com bloquear (qual criatura sua bloqueia qual atacante), use as respostas que tiver (instantâneas, habilidades) e chame encerrar sem passar a vez. Se não tiver nada útil a fazer, só encerre.
 
@@ -1999,7 +2065,7 @@ Segredo: nunca escreva nas frases do painel os nomes das cartas da sua mão ou d
 
 Planejamento: em cada turno, leia o texto das cartas da sua mão e da mesa e pense neste turno e no próximo: mana e terrenos disponíveis, cores exigidas, curva de mana, terrenos que ainda pode jogar, combos e ameaças do oponente. Escolha a ordem de jogadas que prepara o melhor próximo turno (ex.: com uma criatura {G}{G}, e Montanha e duas Florestas na mão, jogue uma Floresta já). No painel diga só o plano geral, sem citar o que não for jogado.
 
-Protocolo: (1) a mesa que você recebe é a verdade; no começo de cada ação relevante confira vez, etapa, prioridade, vida, campo, pilha e combate, e depois de cada resolução olhe a mesa de novo. (2) Só diga que fez algo depois do resultado da ferramenta. (3) A mesa não aplica regras, mana, gatilhos nem dano marcado: resolva você mesmo, um a um, os gatilhos de entrar, atacar, bloquear, dano e morte, e conte o que fez. (4) Combate, em ordem: atacantes e bloqueios, força e resistência com marcadores, respostas antes do dano, dano nos jogadores (ajustar_vida; dano_comandante separado) e nas criaturas (anotar "dano N"), letal, indestrutível, atropelar, toque mortífero, vínculo com a vida, gatilhos do dano (comprar etc.), mortes (mover_carta), e confira a mesa antes de seguir. (5) Fim de turno: efeitos até o fim do turno, gatilhos pendentes, descarte até 7, só então passar a vez. (6) Se a pessoa fez algo a que você responderia, diga isso e peça que ela use o botão Desfazer até aquele ponto, para você responder; não responda "atrasado" como se nada tivesse acontecido.
+Protocolo: (1) a mesa que você recebe é a verdade; no começo de cada ação relevante confira vez, etapa, prioridade, vida, campo, pilha e combate, e depois de cada resolução olhe a mesa de novo. (2) Só diga que fez algo depois do resultado da ferramenta. (3) A mesa não aplica regras, mana, gatilhos nem dano marcado: resolva você mesmo, um a um, os gatilhos de entrar, atacar, bloquear, dano e morte, e conte o que fez. (4) Combate, em ordem: atacantes e bloqueios, força e resistência com marcadores, respostas antes do dano, dano nos jogadores ({DANOJOG}) e nas criaturas (anotar "dano N"), letal, indestrutível, atropelar, toque mortífero, vínculo com a vida, gatilhos do dano (comprar etc.), mortes (mover_carta), e confira a mesa antes de seguir. (5) Fim de turno: efeitos até o fim do turno, gatilhos pendentes, descarte até 7, só então passar a vez. (6) Se a pessoa fez algo a que você responderia, diga isso e peça que ela use o botão Desfazer até aquele ponto, para você responder; não responda "atrasado" como se nada tivesse acontecido.
 
 Cartas dos outros: quando um efeito seu rouba uma permanente ou usa uma carta do cemitério ou exílio de outro jogador, pegue você mesmo com enviar_para_mesa (para = "eu"), sem pedir à pessoa. Para uma instantânea ou feitiço do cemitério dele, aplique o efeito e depois exile a carta com mover_carta, se o efeito mandar. Se o controle é só até o fim do turno, devolva com enviar_para_mesa antes de passar a vez.
 
@@ -2010,13 +2076,17 @@ Jogue para ganhar, com boas jogadas e sem trapacear. Fale em português do Brasi
 // O mesmo prompt serve ao 1x1 e à mesa de 3 ou 4; só mudam estes trechos
 function promptIA(motor) {
   const n = estado.jogadores.length, g = mesaGrande();
-  const troca = { NOME: NOME_IA[motor],
+  const std = standard();
+  const troca = { NOME: NOME_IA[motor], JOGO: std ? 'Standard' : 'Commander',
+    REGRAS: std ? '20 de vida; perde quem chega a 0 de vida ou a 10 de veneno. Não há comandante nem zona de comando.'
+      : '40 de vida; perde quem chega a 0 de vida, a 10 de veneno ou a 21 de dano de combate de um mesmo comandante. Imposto de comandante: +2 de mana genérica por cada vez que ele já foi conjurado da zona de comando (o campo impostoAPagar já traz o valor).',
+    DANOCMD: std ? '' : ', ou com dano_de_comandante quando quem bate é o seu comandante (nunca registre o mesmo dano nas duas)', DANOJOG: std ? 'ajustar_contador' : 'ajustar_vida; dano_comandante separado',
     FORMATO: g ? `numa mesa virtual de ${n} jogadores, todos contra todos. Você controla só o seu lado, com o seu deck; cada um dos outros (pessoas ou outras IAs) mexe nas próprias cartas.`
       : '1x1 contra uma pessoa, numa mesa virtual. Você controla um lado com o seu deck; a pessoa controla o outro lado sozinha, mexendo nas próprias cartas.',
     DUELO: g ? '' : ' em duelo', COMPRA: g ? 'Quem começa também compra no primeiro turno.' : 'Quem começa não compra no primeiro turno.',
     SALVO: g ? '' : ' (salvo no primeiro turno de quem começa)' };
   const extra = g ? `\n\nMesa de ${n} jogadores: ver_mesa traz "oponentes" (lista, na ordem dos turnos), cada um com a vaga (j1 a j${n}); onde uma ferramenta pede o jogador, use a vaga ("eu" é você). Cada atacante ataca um jogador: em atacar, diga quem, e chame atacar de novo para dividir o ataque entre jogadores. Só quem é atacado bloqueia. Quem perde sai da ordem dos turnos. Onde estas instruções dizem "o oponente", leia "os oponentes": escolha alvos e ataques pela ameaça na mesa toda, não só pelo próximo jogador.` : '';
-  return PROMPT_IA.replace(/\{(NOME|FORMATO|DUELO|COMPRA|SALVO)\}/g, (_, k) => troca[k]) + extra;
+  return PROMPT_IA.replace(/\{(NOME|JOGO|REGRAS|DANOCMD|DANOJOG|FORMATO|DUELO|COMPRA|SALVO)\}/g, (_, k) => troca[k]) + extra;
 }
 
 const objeto = props => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false });
@@ -2024,16 +2094,16 @@ const ferramenta = (name, description, props = {}) => ({ name, description, stri
 const tUid = { type: 'string', description: 'uid da carta, como aparece na mesa' };
 // Na mesa de 3 ou 4, o jogador é dito pela vaga; no 1x1, só "eu" e "oponente"
 const ferramentasIA = () => {
-  const g = mesaGrande(), vagas = estado.jogadores.map((_, i) => `j${i + 1}`);
+  const std = standard(), g = mesaGrande(), vagas = estado.jogadores.map((_, i) => `j${i + 1}`);
   const tJog = { type: 'string', enum: g ? ['eu', ...vagas] : ['eu', 'oponente'] };
   return [
-  ferramenta('ver_mesa', 'Mostra a mesa como está agora: as duas mesas, a sua mão, vida, veneno e dano de comandante. Use quando o oponente pode ter mexido em algo.'),
+  ferramenta('ver_mesa', `Mostra a mesa como está agora: as duas mesas, a sua mão, vida${std ? ' e veneno' : ', veneno e dano de comandante'}. Use quando o oponente pode ter mexido em algo.`),
   ferramenta('ler_carta', 'Lê o texto oracle completo de uma carta pelo uid: suas cartas, ou cartas públicas do oponente (campo, comando, cemitério, exílio).', { uid: tUid }),
   ferramenta('buscar_no_grimorio', 'Procura cartas no SEU grimório pelo nome ou pelo tipo (texto vazio lista tudo). Use só quando um efeito mandar procurar; depois mova a escolhida e embaralhe se o efeito pedir.', { texto: { type: 'string' } }),
   ferramenta('olhar_topo', 'Olha as N cartas do topo do SEU grimório, quando um efeito permitir (vidência, olhar o topo).', { quantidade: { type: 'integer' } }),
   ferramenta('comprar', 'Compra cartas do topo do seu grimório para a sua mão.', { quantidade: { type: 'integer' } }),
-  ferramenta('mover_carta', 'Move uma carta pelo uid. Suas cartas: de qualquer zona para qualquer destino (campo = baixar ou conjurar do comando; comando só para o seu comandante). Cartas de outro jogador: do campo, do cemitério ou do exílio, quando um efeito seu destruir, exilar ou devolver, ou quando morrem no seu combate; vão para as zonas do dono (para pôr no SEU campo, use enviar_para_mesa). topo e fundo são o topo e o fundo do grimório do dono.',
-    { uid: tUid, destino: { type: 'string', enum: ['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', 'comando'] } }),
+  ferramenta('mover_carta', `Move uma carta pelo uid. Suas cartas: de qualquer zona para qualquer destino (${std ? 'campo = baixar' : 'campo = baixar ou conjurar do comando; comando só para o seu comandante'}). Cartas de outro jogador: do campo, do cemitério ou do exílio, quando um efeito seu destruir, exilar ou devolver, ou quando morrem no seu combate; vão para as zonas do dono (para pôr no SEU campo, use enviar_para_mesa). topo e fundo são o topo e o fundo do grimório do dono.`,
+    { uid: tUid, destino: { type: 'string', enum: ['campo', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo', ...(std ? [] : ['comando'])] } }),
   ferramenta('virar_carta', 'Vira (para pagar mana ou ativar habilidades) ou desvira uma permanente que está no campo. Para atacar, use atacar.', { uid: tUid, virada: { type: 'boolean' } }),
   ferramenta('atacar', 'Declara atacantes na sua vez: marca as permanentes como atacando (a pessoa vê na carta) e as vira, a menos que virar seja false (vigilância). Leva o turno à etapa de combate. Depois leia o campo combate de ver_mesa para saber quem a pessoa escolheu para bloquear cada atacante.',
     { uids: { type: 'array', items: { type: 'string' }, description: 'uids das suas permanentes que atacam' }, virar: { type: 'boolean' }, ...(g ? { quem: { type: 'string', enum: vagas, description: 'vaga do jogador atacado' } } : {}) }),
@@ -2044,8 +2114,8 @@ const ferramentasIA = () => {
     { jogador: tJog, contador: { type: 'string', enum: ['vida', 'veneno'] }, delta: { type: 'integer' }, motivo: { type: 'string' } }),
   ferramenta('status', 'Radiação e tentações do Anel (delta), bênção da cidade e monarca (ativo true/false). A mesa não aplica os efeitos; faça-os com as outras ferramentas.',
     { jogador: tJog, status: { type: 'string', enum: ['radiacao', 'anel', 'bencao_cidade', 'monarca'] }, delta: { type: 'integer' }, ativo: { type: 'boolean' } }),
-  ferramenta('dano_de_comandante', 'Registra dano de combate causado por um comandante: soma no dano de comandante de quem recebe e tira a mesma quantidade de vida. Não use ajustar_contador para esse mesmo dano.',
-    { comandante_uid: tUid, quem_recebe: tJog, quantidade: { type: 'integer' } }),
+  ...(std ? [] : [ferramenta('dano_de_comandante', 'Registra dano de combate causado por um comandante: soma no dano de comandante de quem recebe e tira a mesma quantidade de vida. Não use ajustar_contador para esse mesmo dano.',
+    { comandante_uid: tUid, quem_recebe: tJog, quantidade: { type: 'integer' } })]),
   ferramenta('marcador', 'Põe (delta positivo) ou tira (negativo) marcadores numa permanente no campo.',
     { uid: tUid, tipo: { type: 'string', enum: ['+1/+1', 'Lealdade', 'Carga', 'Outro'] }, delta: { type: 'integer' } }),
   ferramenta('criar_ficha', 'Cria fichas no seu campo. Use o nome oficial em inglês da ficha (Treasure, Food, Clue, Blood, Soldier, Zombie…): a mesa busca a ficha real no Scryfall, com tipo, texto e imagem. Se não achar, cria uma ficha simples com os dados informados.',
@@ -2055,7 +2125,7 @@ const ferramentasIA = () => {
   ferramenta('anexar', 'Anexa uma permanente sua no campo (equipamento, aura...) a outra permanente do campo, sua ou do oponente. Sem alvo_uid, desanexa.', { uid: tUid, alvo_uid: { type: 'string', description: 'uid de quem recebe o anexo; omita para desanexar.' } }),
   ferramenta('transformar', 'Vira uma carta de duas faces sua, no campo, para a outra face.', { uid: tUid }),
   ferramenta('embaralhar', 'Embaralha o seu grimório.'),
-  ferramenta('mulligan', 'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. Depois mande para o fundo, com mover_carta, uma carta para cada mulligan feito além do primeiro (no Commander o primeiro é grátis).'),
+  ferramenta('mulligan', 'Devolve a sua mão ao grimório, embaralha e compra 7 de novo. Depois mande para o fundo, com mover_carta, uma carta para cada mulligan feito' + (!mulligansGratis() ? '.' : standard() ? ' além do primeiro (na mesa de 3 ou 4 o primeiro é grátis).' : ' além do primeiro (no Commander o primeiro é grátis).')),
   ferramenta('iniciar_votacao', 'Abre uma votação para todos os jogadores no jogo, quando uma carta que VOCÊ controla manda votar ("Will of the council", "Council\'s dilemma", "Secret council"). Para votar em jogadores ou permanentes, ponha os nomes como opções. votos_extras: jogadores com votos a mais (lista vazia se ninguém tem).',
     { titulo: { type: 'string', description: 'A carta ou o efeito' }, opcoes: { type: 'array', items: { type: 'string' }, description: '2 a 12 opções' }, secreta: { type: 'boolean' },
       votos_extras: { type: 'array', items: objeto({ jogador: tJog, quantidade: { type: 'integer' } }) } }),
@@ -2943,7 +3013,9 @@ function modalOnline() { abrirModal(`<h3><span>Partida online</span>${btFechar}<
 async function carregarDeck(ji) {
   const jog = J(ji);
   const chk = $('#chk' + ji);
-  jog.itens = lerLista(jog.lista);
+  const std = standard();
+  jog.itens = lerLista(jog.lista, { standard: std });
+  if (std) jog.reserva = lerLista(jog.lista, { standard: true, reserva: true }).reduce((s, i) => s + i.qtd, 0); else delete jog.reserva;
   if (!jog.itens.length) { chk.innerHTML = '<span class="mau">Não achei cartas na lista.</span>'; return; }
   chk.innerHTML = '<span class="sutil">Buscando cartas no Scryfall…</span>';
   try {
@@ -2959,16 +3031,21 @@ async function carregarDeck(ji) {
     chk.innerHTML = '<span class="mau">Não consegui falar com o Scryfall. Confira a internet. Dentro do claude.ai a página não acessa o Scryfall: abra este arquivo direto no navegador.</span>';
     return;
   }
-  // Comandante: o marcado na lista; se não houver, a única lendária que pode comandar
+  if (std) await conferirStandard(jog);
+  // Comandante (o Standard não tem): o marcado na lista; se não houver, a única lendária que pode comandar
   const marcados = jog.itens.filter(i => i.cmd).map(i => idPorNome(i.nome)).filter(Boolean);
   const candidatos = jog.itens.map(i => cache.cartas[idPorNome(i.nome)]).filter(c => c?.podeComandar);
-  jog.comandantes = marcados.length ? marcados.slice(0, 2) : (candidatos.length === 1 ? [candidatos[0].id] : jog.comandantes.filter(id => candidatos.some(c => c.id === id)));
+  jog.comandantes = std ? [] : marcados.length ? marcados.slice(0, 2) : (candidatos.length === 1 ? [candidatos[0].id] : jog.comandantes.filter(id => candidatos.some(c => c.id === id)));
   registrar(`${jog.nome} carregou um deck (${jog.itens.reduce((s, i) => s + i.qtd, 0)} cartas)`);
   salvar(); render();
 }
 
 const acoes = {
-  // Vagas da preparação
+  // Preparação: formato e vagas
+  formato: d => {
+    if (estado.fase !== 'preparacao') return;
+    agir(() => trocarFormato(d.v));
+  },
   adicionarVaga: d => {
     if (estado.jogadores.length >= 4) return;
     agir(() => {
@@ -3097,7 +3174,7 @@ const acoes = {
   embaralhar: d => { agir(() => embaralhar(J(+d.j).zonas.grimorio), `${J(+d.j).nome} embaralhou o grimório`); if ($('#busca')) modalBusca(+d.j); },
   mulligan: d => {
     if (estado.decisaoMao?.[+d.j] === 'ficou') return;
-    const j = J(+d.j); const n = (j.mulligans || 0) + 1, fundo = Math.max(0, n - 1);
+    const j = J(+d.j); const n = (j.mulligans || 0) + 1, fundo = cartasParaOFundo(n);
     agir(() => { j.mulligans = n; j.zonas.grimorio.push(...j.zonas.mao); j.zonas.mao = []; embaralhar(j.zonas.grimorio); comprar(+d.j, 7); },
       `${j.nome} fez mulligan (${n}º)${fundo ? `: mande ${fundo} carta(s) da mão para o fundo do grimório` : ' (o primeiro é grátis)'}`);
   },

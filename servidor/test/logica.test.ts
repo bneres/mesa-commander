@@ -81,7 +81,7 @@ describe('o que o Claude enxerga', () => {
   it('mostra o comandante com o imposto a pagar', () => {
     claude().zonas.comando[0].imposto = 2;
     const v = L.visaoParaIA(m, 1);
-    expect(v.voce.zonaDeComando[0]).toMatchObject({ comandante: true, impostoAPagar: 4 });
+    expect(v.voce.zonaDeComando![0]).toMatchObject({ comandante: true, impostoAPagar: 4 });
   });
   it('ler_carta: cartas publicas do oponente sim, mao dele nao', () => {
     const noCampo = bielan().zonas.mao[0];

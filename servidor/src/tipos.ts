@@ -91,6 +91,7 @@ export interface Votacao {
 export interface Estado {
   versao: 1;
   fase: 'preparacao' | 'jogo';
+  formato?: 'standard'; // sem o campo é Commander
   turno: number;
   vez: number;
   log: string[];
