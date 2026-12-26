@@ -135,12 +135,14 @@ Cada jogada é aplicada numa cópia do estado e só é gravada se for válida: u
 
 Valores aproximados do plano grátis na data deste projeto (confira na documentação da Cloudflare, que pode mudar): 100 mil requisições por dia no Worker, 100 mil requisições por dia nos Durable Objects, cota diária de tempo de execução dos Durable Objects e 5 GB de armazenamento.
 
-Cada jogada do Claude e cada gravação da mesa é uma requisição. A mesa mantém uma conexão de eventos aberta enquanto a aba está visível; ela se renova a cada 5 minutos e **fecha sozinha quando a aba fica escondida**. Para gastar o mínimo, feche a aba da mesa quando não estiver jogando. Se o navegador não suportar eventos (SSE), a mesa consulta o servidor a cada 2 segundos.
+Cada jogada do Claude e cada gravação da mesa é uma requisição. A mesa mantém uma conexão WebSocket aberta enquanto a aba está visível e **desconecta quando a aba fica escondida**. A partida hiberna depois de uns 10 segundos sem jogadas, mesmo com mesas conectadas, e tempo dormindo não conta na cota de duração (13.000 GB-s por dia no plano grátis, cerca de 29 horas de partida acordada, somando todas). Se a rede não deixar passar WebSocket, a mesa consulta o servidor a cada 30 segundos, então as jogadas demoram mais para aparecer.
+
+**Se você já publicou o servidor antes desta versão**, publique de novo com `npx wrangler deploy`: a mesa nova usa `/ws`, que o servidor antigo não tem (sem ele, ela cai na consulta de 30 em 30 segundos). O endereço do conector e as partidas salvas continuam os mesmos. Publique o servidor antes da página, se você hospeda os dois.
 
 ## Testes
 
 ```bash
-npm test             # 183 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
+npm test             # 193 testes dentro do workerd (o motor do wrangler dev), com Durable Objects reais
 npm run test:dev     # ponta a ponta contra um "wrangler dev" de verdade + testes do JavaScript da mesa (leitura de lista, importação, fichas) com um Scryfall simulado
 npm run tipos        # confere os tipos (TypeScript)
 ```
@@ -149,7 +151,9 @@ npm run tipos        # confere os tipos (TypeScript)
 - `test/mcp.test.ts`: as ferramentas MCP, usando o cliente MCP oficial contra o Worker.
 - `test/votacao.test.ts`: votação pública e secreta (ordem, segredo, votos a mais, resultado e as ferramentas pelo conector).
 - `test/roubo.test.ts`: usar cartas dos outros (roubar, reanimar e conjurar do cemitério ou exílio alheio), com a mão e o grimório fechados.
-- `test/sync.test.ts`: GET/PUT do estado, controle de versão (409), eventos SSE, polling, segredo, CORS, limpeza.
+- `test/sync.test.ts`: GET/PUT do estado, controle de versão (409), avisos às mesas (WebSocket e SSE antigo), leitura das cartas só quando preciso, polling, segredo, CORS, limpeza.
+- `test-dev/hibernacao.test.ts`: num `wrangler dev`, a partida dorme com a mesa conectada, acorda na jogada e avisa a mesma conexão.
+- `test-dev/conexao.test.ts`: a conexão da mesa (reconexão com espera crescente, aba escondida, consulta reserva).
 - `test-dev/e2e.test.ts`: sobe o `wrangler dev`, joga pelo cliente MCP e pela API da mesa, e reinicia o servidor para provar que a partida sobrevive.
 
 Para testar a mesa com o servidor no seu computador: rode `npm run dev` (fica em `http://127.0.0.1:8787`), abra a mesa e use esse endereço em **Servidor da partida** (a mesa só aceita `http` para `localhost` e `127.0.0.1`).
@@ -162,7 +166,8 @@ As versões de `vitest` e do pacote de testes da Cloudflare estão fixadas de pr
 |---|---|
 | `GET /api/<segredo>/estado` | Estado da partida. `?cache=1` inclui as cartas do Scryfall; `?desde=N` responde `{"igual":true}` se nada mudou. `404` com `"vazia": true` se ainda não foi criada. |
 | `PUT /api/<segredo>/estado` | Grava `{ "base": N, "estado": {...}, "cartas": {...} }`. `base` é a revisão que a mesa conhece (0 para partida nova). Se não for a atual, responde `409` com o estado mais novo e não grava. |
-| `GET /api/<segredo>/eventos` | Eventos SSE (`event: estado`, dados `{ "revisao", "autor" }`) a cada nova revisão. |
+| `GET /api/<segredo>/ws` | WebSocket: uma mensagem `{ "revisao", "autor" }` ao conectar e a cada nova revisão. Responde `pong` a `ping`. |
+| `GET /api/<segredo>/eventos` | Caminho antigo (SSE), só para páginas ainda não atualizadas. Impede a partida de dormir enquanto estiver conectado. |
 | `DELETE /api/<segredo>` | Apaga a partida. |
 | `POST /mcp/<segredo>` | Conector MCP (Streamable HTTP, sem sessão, respostas em JSON). |
 | `POST /mcp/<segredo>/j1` … `/j4` | O mesmo conector, preso a uma vaga: com mais de uma IA pelo conector, cada IA usa o endereço do seu jogador (marcado "IA pelo conector" na mesa). |

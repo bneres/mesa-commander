@@ -1,0 +1,17 @@
+# Só para os testes de hibernação (test-dev/hibernacao.test.ts). Não publique com este arquivo.
+name = "mesa-commander-teste"
+main = "partida-observada.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[durable_objects.bindings]]
+name = "PARTIDA"
+class_name = "Partida"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Partida"]
+
+[vars]
+FUSO = "America/Sao_Paulo"
+ORIGEM_PERMITIDA = "*"

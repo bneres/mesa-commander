@@ -6,7 +6,8 @@
 //   POST   /mcp/<segredo>/j1 … /j4         conector de uma vaga só (IA x IA: um endereço para cada IA)
 //   GET    /api/<segredo>/estado           estado da partida (?desde=N&cache=1)
 //   PUT    /api/<segredo>/estado           grava o estado da mesa (com controle de revisão)
-//   GET    /api/<segredo>/eventos          avisos em tempo real (SSE)
+//   GET    /api/<segredo>/ws               avisos em tempo real (WebSocket; deixa a partida dormir)
+//   GET    /api/<segredo>/eventos          avisos pelo caminho antigo (SSE), para páginas desatualizadas
 //   DELETE /api/<segredo>                  apaga a partida
 
 import type { Env } from './tipos';
@@ -63,13 +64,20 @@ export default {
       if (vaga) destino = `/mcp/j${vaga[1]}`;
       else if (resto && resto !== '/') return com(resposta({ erro: 'Não encontrado.' }, 404));
       else destino = '/mcp';
-    } else if (resto === '/estado' || resto === '/eventos') destino = resto;
+    } else if (resto === '/estado' || resto === '/eventos' || resto === '/ws') destino = resto;
     else if ((resto === '' || resto === '/') && request.method === 'DELETE') destino = '/apagar';
     else return com(resposta({ erro: 'Não encontrado.' }, 404));
+
+    // WebSocket não passa pelo CORS do navegador: com ORIGEM_PERMITIDA restrita, a conferência é aqui
+    if (destino === '/ws' && request.headers.get('origin') && !cors['access-control-allow-origin']) {
+      return com(resposta({ erro: 'Origem não permitida.' }, 403));
+    }
 
     const stub = env.PARTIDA.get(env.PARTIDA.idFromName(await nomeDaPartida(segredo)));
     // o segredo não segue para o Durable Object: só o caminho interno
     const interno = new Request(new URL(destino + url.search, 'https://partida.interno').toString(), request);
-    return com(await stub.fetch(interno));
+    const r = await stub.fetch(interno);
+    // a resposta 101 carrega a conexão WebSocket: tem de seguir como veio
+    return r.webSocket ? r : com(r);
   }
 } satisfies ExportedHandler<Env>;

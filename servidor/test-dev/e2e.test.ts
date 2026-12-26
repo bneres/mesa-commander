@@ -1,13 +1,13 @@
 // Ponta a ponta com "wrangler dev": a mesa (HTTP) e o Claude (cliente MCP oficial) falando com o
 // mesmo Durable Object local, inclusive depois de reiniciar o servidor.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cartasDeExemplo, estadoEmJogo } from '../test/fixtures';
-import { iniciarWrangler, type Servidor } from './wrangler';
+import { iniciarWrangler, limpar, type Servidor } from './wrangler';
 
 const segredo = 'e2e-' + crypto.randomUUID().replace(/-/g, '') + 'abcdef';
 const persistencia = mkdtempSync(join(tmpdir(), 'mesa-e2e-'));
@@ -31,7 +31,7 @@ const chamar = async (c: Client, nome: string, args: Record<string, unknown> = {
 };
 
 beforeAll(async () => { srv = await iniciarWrangler(persistencia); });
-afterAll(async () => { await srv?.parar(); rmSync(persistencia, { recursive: true, force: true }); });
+afterAll(async () => { await srv?.parar(); limpar(persistencia); });
 
 describe('wrangler dev: mesa e Claude na mesma partida', () => {
   it('a mesa cria a partida e o Claude joga pelo conector', async () => {

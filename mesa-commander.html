@@ -2383,7 +2383,7 @@ const SEGREDO_OK = /^[A-Za-z0-9_-]{32,128}$/;
 const SERVIDOR_PADRAO = 'https://mesa-commander.horde-magic-bneres.workers.dev';
 // revisao = última versão do servidor que esta mesa conhece; sujo = há mudança local ainda não enviada
 let cfgSrv = { url: SERVIDOR_PADRAO, segredo: '', revisao: 0, sujo: false };
-const sync = { ativo: false, enviando: false, status: 'desligado', es: null, poll: null, tEnvio: null, tRetry: null, erros: 0, enviadas: new Set(), tAviso: null, limparCartas: false };
+const sync = { ativo: false, enviando: false, status: 'desligado', ws: null, poll: null, tVigia: null, tReconectar: null, tentativas: 0, aviso: 0, tEnvio: null, tRetry: null, enviadas: new Set(), tAviso: null, limparCartas: false };
 
 function lerCfgSrv() {
   try { const c = JSON.parse(localStorage.getItem(CHAVE_SERVIDOR) || 'null'); if (c) cfgSrv = { ...cfgSrv, ...c }; } catch (_) {}
@@ -2515,6 +2515,8 @@ async function enviar() {
   sync.enviando = false;
   salvarCfgSrv();
   if (cfgSrv.sujo && sync.status !== 'offline') { clearTimeout(sync.tEnvio); sync.tEnvio = setTimeout(enviar, 200); }
+  // chegou aviso de uma jogada mais nova enquanto enviava: busca agora, porque o aviso não se repete
+  else if (ok && sync.aviso > cfgSrv.revisao) puxar();
   return ok;
 }
 
@@ -2522,6 +2524,7 @@ async function enviar() {
 // (o envio resolve o conflito sozinho).
 async function puxar() {
   if (!sync.ativo || sync.enviando || cfgSrv.sujo) return;
+  sync.aviso = 0;
   try {
     const r = await pedir(`estado?desde=${cfgSrv.revisao}`);
     if (r.status === 404) { cfgSrv.revisao = 0; agendarEnvio(); return; } // partida apagada no servidor: recria
@@ -2538,29 +2541,70 @@ async function puxar() {
     definirStatus('conectado');
     // IA x IA: a IA do conector passou a vez; se caiu numa IA da chave, ela começa sozinha
     if (faseAntes === 'jogo' && estado.vez !== vezAntes && (prioAntes || J(vezAntes)?.controle === 'ia') && !ia.rodando) seguirParaProximaIA(vezAntes);
-  } catch (_) { definirStatus('offline'); }
+  } catch (_) {
+    definirStatus('offline');
+    // com a conexão de pé o aviso não se repete, então tenta de novo; sem ela, quem retoma é a reconexão
+    if (sync.ws?.readyState === 1) { clearTimeout(sync.tRetry); sync.tRetry = setTimeout(() => (cfgSrv.sujo ? enviar() : puxar()), 10000); }
+  }
 }
 
-// Avisos em tempo real (SSE). Se o navegador ou a rede não aguentarem, cai para consulta a cada 2 s.
+// Avisos em tempo real (WebSocket): o servidor manda a revisão a cada jogada e a mesa busca o estado.
+// A partida dorme no servidor enquanto ninguém joga, mesmo com esta conexão aberta (não gasta a cota).
+const ESPERA_MAX = 60000;       // maior espera entre duas tentativas de reconectar
+const VIGIA_MS = 30000;         // de quanto em quanto tempo confere se a conexão continua viva
+const CONSULTA_RESERVA = 30000; // sem conexão: consulta espaçada, porque cada consulta acorda a partida
+// 1 s, 2 s, 4 s… até 60 s, com um sorteio para os aparelhos não voltarem todos no mesmo instante
+const esperaReconexao = n => Math.min(ESPERA_MAX, 1000 * 2 ** n) * (0.75 + Math.random() * 0.25);
+
+function largarConexao() {
+  const ws = sync.ws; sync.ws = null;
+  clearInterval(sync.tVigia); clearTimeout(sync.tReconectar);
+  try { ws?.close(); } catch (_) {}
+}
 function pararCanais() {
-  sync.es?.close(); sync.es = null;
+  largarConexao();
   clearInterval(sync.poll); sync.poll = null;
 }
 function iniciarCanais() {
   pararCanais();
+  sync.tentativas = 0;
   if (!sync.ativo || document.hidden) return; // aba escondida não gasta o plano grátis
-  const consultar = () => { sync.poll = setInterval(puxar, 2000); };
-  if (typeof EventSource !== 'function') return consultar();
-  const es = new EventSource(urlApi('eventos'));
-  sync.es = es; sync.erros = 0;
-  es.addEventListener('estado', ev => {
-    sync.erros = 0;
-    let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
-    if (d.revisao !== cfgSrv.revisao) puxar();
-    else if (sync.status !== 'conectado') definirStatus('conectado');
-  });
-  es.onerror = () => { if (++sync.erros >= 3 || es.readyState === 2) { pararCanais(); consultar(); } };
+  conectarAvisos();
 }
+function conectarAvisos() {
+  largarConexao();
+  let ws;
+  try { ws = new WebSocket(urlApi('ws').replace(/^http/, 'ws')); } catch (_) { return reconectarDepois(); }
+  sync.ws = ws;
+  let vivo = true; // chegou alguma coisa desde a última conferência?
+  const caiu = () => { if (sync.ws === ws) reconectarDepois(); };
+  ws.onmessage = ev => {
+    if (sync.ws !== ws) return;
+    vivo = true;
+    if (ev.data === 'pong') return;
+    let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
+    // a primeira mensagem de cada conexão traz a revisão atual: é assim que a mesa recupera o que perdeu
+    sync.tentativas = 0; clearInterval(sync.poll); sync.poll = null;
+    sync.aviso = d.revisao;
+    if (d.revisao !== cfgSrv.revisao) puxar();
+    else if (sync.status !== 'conectado' && !cfgSrv.sujo) definirStatus('conectado');
+  };
+  ws.onclose = ws.onerror = caiu;
+  // o "ping" é respondido pela Cloudflare sem acordar a partida; sem resposta até a volta seguinte, a conexão morreu
+  sync.tVigia = setInterval(() => {
+    if (!vivo) return caiu();
+    vivo = false;
+    if (ws.readyState === 1) ws.send('ping');
+  }, VIGIA_MS);
+}
+function reconectarDepois() {
+  largarConexao();
+  sync.tReconectar = setTimeout(conectarAvisos, esperaReconexao(sync.tentativas++));
+  // rede que não deixa passar WebSocket: consulta de vez em quando, e segue tentando reconectar
+  if (sync.tentativas >= 3 && !sync.poll) { puxar(); sync.poll = setInterval(puxar, CONSULTA_RESERVA); }
+}
+// a internet voltou: não espera a próxima tentativa
+window.addEventListener('online', () => { if (sync.ativo && !document.hidden) iniciarCanais(); });
 document.addEventListener('visibilitychange', () => {
   if (!sync.ativo) return;
   if (document.hidden) pararCanais(); else { iniciarCanais(); cfgSrv.sujo ? enviar() : puxar(); }

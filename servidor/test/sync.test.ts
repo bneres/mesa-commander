@@ -1,7 +1,8 @@
-// Testes da API da mesa: estado, controle de versao, eventos (SSE), polling, seguranca e limpeza.
-import { SELF, runDurableObjectAlarm } from 'cloudflare:test';
+// Testes da API da mesa: estado, controle de versao, avisos (WebSocket e SSE), polling, seguranca e limpeza.
+import { SELF, env, runDurableObjectAlarm } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { BASE, api, chamar, conectar, criarPartida, gravarEstado, lerEstado, lerEventos, runInDurableObject, stubDaPartida } from './ajuda';
+import worker from '../src/index';
+import { BASE, api, chamar, conectar, criarPartida, gravarEstado, lerEstado, lerEventos, ouvirWs, runInDurableObject, stubDaPartida } from './ajuda';
 import { cartasDeExemplo, estadoEmJogo, segredoDeExemplo } from './fixtures';
 
 describe('estado da partida (GET/PUT)', () => {
@@ -141,7 +142,131 @@ describe('polling (?desde=N)', () => {
   });
 });
 
-describe('eventos em tempo real (SSE)', () => {
+describe('avisos em tempo real (WebSocket)', () => {
+  it('avisa quando o Claude joga e quando outro aparelho grava; conflito nao avisa', async () => {
+    const s = segredoDeExemplo('ws');
+    const rev = await criarPartida(s);
+    const mesa = await ouvirWs(s);
+    expect(await mesa.proximo()).toEqual({ revisao: rev, autor: 'servidor' });
+    const cliente = await conectar(s);
+    await chamar(cliente, 'comprar', { quantidade: 1 });
+    expect(await mesa.proximo()).toEqual({ revisao: rev + 1, autor: 'claude' });
+    const e = (await lerEstado(s)).corpo.estado;
+    await gravarEstado(s, rev + 1, e, { autor: 'mesa' });
+    expect(await mesa.proximo()).toEqual({ revisao: rev + 2, autor: 'mesa' });
+    await gravarEstado(s, rev, e); // conflito
+    await chamar(cliente, 'mensagem', { texto: 'x' });
+    expect(await mesa.proximo()).toEqual({ revisao: rev + 3, autor: 'claude' });
+    mesa.fechar();
+  });
+
+  it('quatro mesas e uma pagina antiga (SSE) recebem o mesmo aviso; quem saiu nao atrapalha', async () => {
+    const s = segredoDeExemplo('ws-varias');
+    const rev = await criarPartida(s);
+    const mesas = await Promise.all([1, 2, 3, 4].map(() => ouvirWs(s)));
+    const antiga = lerEventos(await SELF.fetch(api(s, 'eventos')));
+    for (const m of mesas) await m.proximo();
+    await antiga.proximo();
+    const cliente = await conectar(s);
+    await chamar(cliente, 'embaralhar');
+    for (const m of [...mesas, antiga]) expect(await m.proximo()).toEqual({ revisao: rev + 1, autor: 'claude' });
+    mesas[0].fechar(); await mesas[0].fechou;
+    await chamar(cliente, 'embaralhar');
+    for (const m of [...mesas.slice(1), antiga]) expect(await m.proximo()).toMatchObject({ revisao: rev + 2 });
+    await antiga.fechar(); mesas.forEach(m => m.fechar());
+  });
+
+  it('partidas diferentes nao recebem avisos uma da outra', async () => {
+    const s1 = segredoDeExemplo('ws-iso1'), s2 = segredoDeExemplo('ws-iso2');
+    await criarPartida(s1); await criarPartida(s2);
+    const mesa = await ouvirWs(s1);
+    await mesa.proximo();
+    await chamar(await conectar(s2), 'embaralhar');
+    await expect(mesa.proximo(400)).rejects.toThrow(/a tempo/);
+    mesa.fechar();
+  });
+
+  it('responde ao ping e, ao reconectar, informa a revisao do que a mesa perdeu', async () => {
+    const s = segredoDeExemplo('ws-volta');
+    const rev = await criarPartida(s);
+    const antes = await ouvirWs(s);
+    await antes.proximo();
+    antes.ws.send('ping');
+    expect(await antes.bruta()).toBe('pong');
+    antes.fechar(); await antes.fechou;
+    await chamar(await conectar(s), 'comprar', { quantidade: 1 }); // jogada com a mesa desconectada
+    const depois = await ouvirWs(s);
+    expect(await depois.proximo()).toEqual({ revisao: rev + 1, autor: 'servidor' });
+    depois.fechar();
+  });
+
+  it('usa a conexao que deixa hibernar e nenhum relogio', async () => {
+    const s = segredoDeExemplo('ws-hiberna');
+    await criarPartida(s);
+    const mesa = await ouvirWs(s);
+    await mesa.proximo();
+    const visto = await runInDurableObject(await stubDaPartida(s), async (i, state) => ({ conexoes: state.getWebSockets().length, sse: (i as any).clientes.size }));
+    expect(visto).toEqual({ conexoes: 1, sse: 0 }); // so as conexoes SSE antigas criam relogio
+    mesa.fechar();
+  });
+
+  it('apagar do servidor encerra as conexoes', async () => {
+    const s = segredoDeExemplo('ws-apagar');
+    await criarPartida(s);
+    const mesa = await ouvirWs(s);
+    await mesa.proximo();
+    await SELF.fetch(`${BASE}/api/${s}`, { method: 'DELETE' });
+    expect(await mesa.fechou).toBe(1000);
+    expect((await lerEstado(s)).status).toBe(404);
+  });
+
+  it('pedido comum em /ws e segredo invalido sao recusados', async () => {
+    expect((await SELF.fetch(api(segredoDeExemplo('ws-comum'), 'ws'))).status).toBe(426);
+    expect((await SELF.fetch(`${BASE}/api/curto/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+  });
+
+  it('com ORIGEM_PERMITIDA restrita, outra pagina nao conecta', async () => {
+    const s = segredoDeExemplo('ws-origem');
+    const restrito = { ...env, ORIGEM_PERMITIDA: 'https://minha.mesa' };
+    const pedir = (origin: string) => worker.fetch(new Request(api(s, 'ws'), { headers: { upgrade: 'websocket', origin } }), restrito);
+    expect((await pedir('https://outra.pagina')).status).toBe(403);
+    const boa = await pedir('https://minha.mesa');
+    expect(boa.status).toBe(101);
+    boa.webSocket!.accept(); boa.webSocket!.close(1000);
+  });
+});
+
+describe('leitura das cartas so quando preciso (cada linha lida conta na cota)', () => {
+  // O objeto recem-acordado e simulado com cartas = null, que e como o construtor o deixa.
+  const adormecer = async (s: string) => runInDurableObject(await stubDaPartida(s), async i => { (i as any).cartas = null; });
+  const lidas = async (s: string) => runInDurableObject(await stubDaPartida(s), async i => (i as any).cartas !== null);
+
+  it('gravar da mesa e consultar nao leem as cartas; a jogada da IA le', async () => {
+    const s = segredoDeExemplo('preguica');
+    const rev = await criarPartida(s);
+    await adormecer(s);
+    await gravarEstado(s, rev, estadoEmJogo(), { cartas: { nova: { nome: 'Nova' } } });
+    await lerEstado(s, `?desde=${rev + 1}`);
+    expect(await lidas(s)).toBe(false);
+    // a carta gravada sem ler as outras nao se perde, nem faz as outras se perderem
+    expect(Object.keys((await lerEstado(s, '?cache=1')).corpo.cartas).sort()).toEqual([...Object.keys(cartasDeExemplo), 'nova'].sort());
+    await adormecer(s);
+    const vista = await chamar(await conectar(s), 'ver_mesa');
+    expect(vista.erro).toBe(false);
+    expect(await lidas(s)).toBe(true);
+  });
+
+  it('nova partida logo depois de acordar tambem limpa as cartas antigas do disco', async () => {
+    const s = segredoDeExemplo('preguica-nova');
+    const rev = await criarPartida(s);
+    await adormecer(s);
+    await gravarEstado(s, rev, estadoEmJogo(), { cartas: { c: { nome: 'C' } }, substituirCartas: true });
+    await adormecer(s);
+    expect(Object.keys((await lerEstado(s, '?cache=1')).corpo.cartas)).toEqual(['c']);
+  });
+});
+
+describe('eventos pelo caminho antigo (SSE)', () => {
   it('avisa a mesa quando o Claude joga e quando outro aparelho grava', async () => {
     const s = segredoDeExemplo('sse');
     const rev = await criarPartida(s);

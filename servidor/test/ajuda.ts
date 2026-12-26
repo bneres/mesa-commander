@@ -78,6 +78,24 @@ export function lerEventos(resp: Response) {
   };
 }
 
+// Conecta no /ws como a mesa. proximo() espera a próxima mensagem; fechou resolve quando a conexão termina.
+export async function ouvirWs(segredo: string, cabecalhos: Record<string, string> = {}) {
+  const resp = await SELF.fetch(api(segredo, 'ws'), { headers: { upgrade: 'websocket', ...cabecalhos } });
+  const ws = resp.webSocket;
+  if (!ws) throw new Error('Não abriu o WebSocket: ' + resp.status);
+  const fila: string[] = [];
+  const esperando: ((m: string) => void)[] = [];
+  ws.addEventListener('message', ev => { const m = String(ev.data); const p = esperando.shift(); if (p) p(m); else fila.push(m); });
+  const fechou = new Promise<number>(ok => ws.addEventListener('close', ev => ok(ev.code)));
+  ws.accept();
+  const bruta = (ms = 3000) => fila.length ? Promise.resolve(fila.shift()!) : new Promise<string>((ok, erro) => {
+    const t = setTimeout(() => { esperando.splice(esperando.indexOf(pronto), 1); erro(new Error('Nenhum aviso chegou a tempo.')); }, ms);
+    const pronto = (m: string) => { clearTimeout(t); ok(m); };
+    esperando.push(pronto);
+  });
+  return { ws, fechou, bruta, proximo: async (ms?: number) => JSON.parse(await bruta(ms)) as { revisao: number; autor: string }, fechar: () => ws.close(1000) };
+}
+
 // O Durable Object da partida (o nome dele é o hash do segredo, como no Worker).
 export async function stubDaPartida(segredo: string) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(segredo));
