@@ -301,8 +301,8 @@ code{background:var(--painel);border-radius:4px;padding:1px 5px;font-size:13px}
 body.cel-jogo{overflow:hidden}
 .cel-jogo>header{display:none}
 .cel-jogo #avisoOnline{position:fixed;top:0;left:0;right:0;z-index:60;margin:8px}
-.cel-mesa{--cw:74px;--ch:103px;height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto auto;
-  grid-template-areas:"topo" "status" "avisos" "campo" "mao" "barra"}
+.cel-mesa{--cw:74px;--ch:103px;height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;
+  grid-template-areas:"topo" "status" "avisos" "pilha" "campo" "mao" "barra"}
 .cel-topo{grid-area:topo;display:flex;gap:6px;padding:6px 8px 0}
 .cel-op{flex:1 1 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:4px;text-align:left;padding:3px 8px;min-height:48px;background:var(--mesa)}
 .cel-op b{font:600 16px/1.1 "Barlow Condensed";overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -319,10 +319,12 @@ body.cel-jogo{overflow:hidden}
 .cel-status button{font-family:Barlow,sans-serif}
 .cel-avisos{grid-area:avisos;display:grid;gap:6px;padding:0 8px;max-height:40vh;max-height:40dvh;overflow:auto}
 .cel-avisos .faixa,.cel-avisos .painel-ia{padding:8px 10px;border-radius:10px}
-.cel-avisos .pilha-jogo .cab .sutil{display:none}
-.cel-avisos .pilha-jogo .cab b{margin-right:auto}
-.cel-avisos .pilha-jogo .cartas{flex-wrap:nowrap;overflow-x:auto}
-.cel-avisos .item-pilha{flex:0 0 150px}
+.cel-pilha{grid-area:pilha;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;margin-top:6px;padding:6px 8px;background:var(--mesa2);border-block:2px solid var(--ouro)}
+.cel-pilha .dita{grid-column:1/-1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cel-pilha .cartas{--cw:52px;--ch:73px;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:2px}
+.cel-pilha .cartas>div{flex:none;width:var(--cw);cursor:pointer}
+.cel-pilha .cartas>div:first-child{outline:2px solid var(--ouro);border-radius:5px}
+.cel-pilha .pri{min-height:52px;font-weight:600}
 .cel-msg{display:flex;gap:4px}
 .cel-msg button{background:var(--mesa2)}
 .cel-msg button:first-child{flex:1;text-align:left;font-size:14px;line-height:1.3}
@@ -373,8 +375,12 @@ body.cel-jogo{overflow:hidden}
 .gaveta label input{width:22px;height:22px}
 /* deitado: controles na coluna da direita, para o campo ficar com a altura */
 @media(min-width:560px) and (max-height:480px){
-  .cel-mesa{--cw:54px;--ch:75px;grid-template-columns:minmax(0,1fr) 136px;grid-template-rows:auto auto minmax(0,1fr) auto;
-    grid-template-areas:"topo lado" "avisos lado" "campo lado" "mao lado"}
+  .cel-mesa{--cw:54px;--ch:75px;grid-template-columns:minmax(0,1fr) 136px;grid-template-rows:auto auto auto minmax(0,1fr) auto;
+    grid-template-areas:"topo lado" "avisos lado" "pilha lado" "campo lado" "mao lado"}
+  .cel-pilha{grid-template-columns:auto minmax(0,1fr) auto;padding:3px 8px}
+  .cel-pilha .dita{grid-column:auto;max-width:180px;white-space:normal}
+  .cel-pilha .cartas{--cw:40px;--ch:56px}
+  .cel-pilha .pri{min-height:44px}
   .cel-op{min-height:40px}
   .cel-menu{min-height:40px}
   .cel-status{grid-area:lado;align-self:start;flex-direction:column;align-items:stretch;gap:2px;font-size:14px;padding:6px 8px 0}
@@ -1490,6 +1496,12 @@ function htmlPasso() {
   const prox = ETAPAS[ETAPAS.findIndex(e => e[0] === estado.etapa) + 1];
   return prox ? `<button class="passo pri" data-a="fase"${estado.prioridade ? ' disabled' : ''}>Ir para: ${esc(prox[1])}</button>` : `<button class="passo pri" data-a="passar"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button>`;
 }
+// A pilha tem uma seção só dela, acima da mesa: a do topo vem primeiro; tocar numa carta abre a janela com os destinos
+function htmlPilhaCelular() {
+  const itens = [...(estado.pilha || [])].reverse(), topo = itens[0]; if (!topo) return '';
+  return `<section class="cel-pilha" aria-label="Pilha"><div class="dita"><b>Pilha (${itens.length})</b> ${esc(nomeDe(topo))}${topo.alvo ? ' → ' + esc(topo.alvo) : ''}</div>
+    <div class="cartas">${itens.map(p => `<div data-a="verPilha" data-u="${esc(p.uid)}" title="${esc(nomeDe(p))}">${htmlCarta(p.dono, p, { estatica: true })}</div>`).join('')}</div><button class="pri" data-a="resolverAuto">Resolver</button></section>`;
+}
 const TITULO_GAVETA = { vida: 'Vida e contadores', acoes: 'Ações', menu: 'Menu', chat: 'Chat da mesa' };
 function htmlGaveta() {
   const g = ui.gaveta; if (!g) return '';
@@ -1525,12 +1537,13 @@ function renderCelular() {
     return `<button class="cel-op ${estado.vez === i ? 'vez' : ''} ${foco === i ? 'foco' : ''} ${der ? 'fora' : ''}" data-a="celFoco" data-j="${i}" aria-pressed="${foco === i}" aria-label="Mesa de ${esc(jog.nome)}, vida ${jog.vida}"><b>${esc(jog.nome)}${estado.monarca === i ? ' 👑' : ''}</b><small>${der ? esc(der) : resumoContadores(i) || `mão ${mao}`}</small><span class="num" style="color:${jog.vida <= 10 ? 'var(--perigo)' : 'inherit'}">${jog.vida}</span></button>`;
   };
   const pergunta = ia.rodando && ia.pergunta && ui.gaveta?.t !== 'chat' ? `<section class="painel-ia">${htmlControleIA(ia.ji)}</section>` : '';
-  const avisos = [pergunta || htmlUltimaFala(), htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaVotacao(), htmlFaixaCombate(), htmlPilhaJogo()].join('');
+  const avisos = [pergunta || htmlUltimaFala(), htmlFaixaMulligan(), htmlFaixaPrioridade(), htmlFaixaVotacao(), htmlFaixaCombate()].join('');
   const resumo = resumoContadores(base);
   $('#app').innerHTML = `<div class="cel-mesa">
     <div class="cel-topo">${ops.map(chip).join('')}<button class="cel-menu ${sync.status === 'offline' ? 'alerta' : ''}" data-a="gaveta" data-g="menu" aria-label="Menu">⋮</button></div>
     <div class="cel-status"><span>T${estado.turno} · ${estado.vez === eu && pessoas().length < 2 ? '<b>sua vez</b>' : `vez de <b>${esc(J(estado.vez).nome)}</b>`}${estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : ''}</span><button class="min" data-a="desfazer"${!pilhaDesfazer.length || iaAgindo() ? ' disabled' : ''}>Desfazer</button></div>
     <div class="cel-avisos" data-k="avisos">${avisos}</div>
+    ${htmlPilhaCelular()}
     ${htmlCampoCelular(foco, eu)}
     ${htmlMaoCelular(eu)}
     <div class="cel-barra"><button data-a="gaveta" data-g="vida" data-j="${base}" aria-label="Vida ${J(base).vida}: abrir vida e contadores"><span class="num" style="color:${J(base).vida <= 10 ? 'var(--perigo)' : 'inherit'}">${J(base).vida}</span>${resumo || 'vida'}</button>
