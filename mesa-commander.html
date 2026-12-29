@@ -1722,9 +1722,25 @@ function htmlFaixaCombate() {
   return `<section class="faixa ${emMim ? 'alerta' : ''}" aria-label="Combate"><b>Combate — ${esc(J(estado.vez).nome)} ataca${emMim ? ` ${esc(J(eu).nome)} com ${emMim} carta${emMim > 1 ? 's' : ''}: toque nas suas criaturas para bloquear` : ''}</b>${linhas}
     <div class="acoes">${emMim && (ui.layout === 'foco' || celular()) && focoAtual() !== eu ? `<button class="min pri" data-a="focar" data-j="${eu}">Ver a mesa de ${esc(J(eu).nome)}</button>` : ''}<button class="min" data-a="limparCombate">Limpar combate</button></div></section>`;
 }
+// Refazer a janela da MESMA carta (marcadores, virar, anexar…) não pode mexer na rolagem: no celular a pessoa
+// toca várias vezes seguidas. O botão tocado fica no mesmo ponto da tela, mesmo se o texto acima mudar de altura.
+function guardarRolagem(uid) {
+  const m = $('#modal .modal'); if (m?.dataset.carta !== uid) return () => {};
+  const y = m.scrollTop, foco = m.contains(document.activeElement) && document.activeElement.dataset.a ? document.activeElement : null;
+  const chave = foco && JSON.stringify(foco.dataset), topo = foco?.getBoundingClientRect().top, img = m.querySelector('.det img');
+  return () => {
+    const n = $('#modal .modal'); if (!n) return;
+    // a imagem já carregada volta ao lugar: uma nova começaria sem altura e encurtaria a janela
+    const nova = n.querySelector('.det img'); if (img && nova?.src === img.src) nova.replaceWith(img);
+    n.scrollTop = y;
+    const bt = chave && [...n.querySelectorAll('[data-a]')].find(b => JSON.stringify(b.dataset) === chave);
+    if (bt) { bt.focus({ preventScroll: true }); n.scrollTop += bt.getBoundingClientRect().top - topo; }
+  };
+}
 function modalCarta(ji, uid) {
   const jog = J(ji); const a = acharInst(jog, uid); if (!a) return fecharModal();
   const { inst, zona } = a; const c = cartaDe(inst);
+  const voltarRolagem = guardarRolagem(uid);
   const naBusca = [...document.querySelectorAll('#resBusca [data-a="ver"]')].map(x => ({ j: +x.dataset.j, u: x.dataset.u }));
   if (naBusca.length) buscaVista = naBusca;
   const destinos = ['campo', 'pilha', 'mao', 'cemiterio', 'exilio', 'topo', 'fundo'].filter(d => d !== zona);
@@ -1756,6 +1772,8 @@ function modalCarta(ji, uid) {
       </div>
     </div>`);
   porCarrossel(() => vizinhasDe(ji, uid, zona), uid, ZONAS[zona], modalCarta);
+  $('#modal .modal').dataset.carta = uid;
+  voltarRolagem();
 }
 
 function modalPilha(ji, zona) {
