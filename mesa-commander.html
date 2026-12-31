@@ -1113,7 +1113,7 @@ async function conferirStandard(jog) {
   } catch (_) { /* sem resposta: resumoDeck avisa que não conferiu */ }
 }
 // Cada formato guarda a sua lista: trocar de Commander para Standard e voltar não perde nenhuma das duas
-const CAMPOS_DECK = { lista: '', itens: [], comandantes: [], naoEncontradas: [], tokensIgnorados: undefined, reserva: 0 };
+const CAMPOS_DECK = { lista: '', itens: [], comandantes: [], naoEncontradas: [], tokensIgnorados: undefined, reserva: 0, capa: undefined };
 function trocarFormato(novo) {
   const antigo = standard() ? 'standard' : 'commander';
   if (novo === antigo) return;
@@ -1157,6 +1157,18 @@ function htmlFaltaIA(ji) {
   if (via === 'conector' && !sync.ativo) return '<div class="mau">Falta criar a partida online para esta IA entrar.</div><div class="acoes"><button data-a="online">Criar partida online</button></div>';
   return '';
 }
+// Standard: qualquer carta do deck pode ser a capa e o playmat (criaturas primeiro, terrenos por último)
+function htmlEscolhaCapa(jog, ji) {
+  if (!standard() || !jog.itens.length) return '';
+  const grupo = c => /\bLand\b/.test(c.tipo) ? 2 : /Creature|Planeswalker/.test(c.tipo) ? 0 : 1;
+  const cartas = [...new Set(jog.itens.map(it => idPorNome(it.nome)))].map(id => cache.cartas[id]).filter(c => c?.img)
+    .sort((a, b) => grupo(a) - grupo(b) || a.nome.localeCompare(b.nome));
+  const opcoes = ['Criaturas e planeswalkers', 'Outras mágicas', 'Terrenos'].map((r, g) => {
+    const l = cartas.filter(c => grupo(c) === g);
+    return l.length ? `<optgroup label="${r}">${l.map(c => `<option value="${esc(c.id)}" ${jog.capa === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  return `<label>Capa e playmat <select data-campo="capa" data-j="${ji}"><option value="">Sem capa</option>${opcoes}</select></label>`;
+}
 function htmlEditorVaga(jog, ji) {
   const lendarias = jog.itens.map(it => cache.cartas[idPorNome(it.nome)]).filter(c => c && c.podeComandar);
   const opcoes = sel => `<option value="">${sel === 1 ? 'Sem parceiro' : 'Escolher…'}</option>` + lendarias.map(c =>
@@ -1189,7 +1201,7 @@ function renderPrep() {
     const ok = deckPronto(jog), aberta = ui.vagasAbertas.has(jog.id);
     return `<section class="cx vaga" id="vaga${ji}" aria-label="Jogador ${ji + 1}">
       <div class="vaga-topo">${htmlArteComandante(jog)}<div><h3>${esc(jog.nome)}</h3><span class="quem">${esc(quemJoga(ji))}</span></div><span class="estado-vaga ${ok ? 'ok' : ''}">${ok ? 'Pronto' : jog.itens.length ? 'Falta o comandante' : 'Sem deck'}</span></div>
-      <div class="vaga-corpo"><div class="chk" id="chk${ji}">${resumoDeck(jog)}</div>${htmlFaltaIA(ji)}
+      <div class="vaga-corpo"><div class="chk" id="chk${ji}">${resumoDeck(jog)}</div>${htmlEscolhaCapa(jog, ji)}${htmlFaltaIA(ji)}
       ${aberta ? htmlEditorVaga(jog, ji) : `<div class="acoes"><button class="${ok ? '' : 'pri'}" data-a="editarVaga" data-j="${ji}" aria-expanded="false" aria-label="${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}: ${esc(jog.nome)}">${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}</button></div>`}</div>
     </section>`;
   }).join('');
@@ -1258,8 +1270,9 @@ function htmlPilha(ji, zona, rotulo) {
 
 // A arte sai do endereço da própria imagem da carta (normal → art_crop), então vale também para partidas já começadas.
 // Só aceita o endereço de imagens do Scryfall: o estado da mesa online vem de fora e entra num estilo.
+// No Standard, sem comandante, vale a carta que o jogador escolheu como capa.
 function htmlArteComandante(...jogs) {
-  const artes = jogs.flatMap(j => j.comandantes).map(id => cache.cartas[id]?.img || '')
+  const artes = jogs.flatMap(j => standard() ? j.capa || [] : j.comandantes).map(id => cache.cartas[id]?.img || '')
     .filter(u => /^https:\/\/cards\.scryfall\.io\/normal\/[\w\/.-]+(\?\d+)?$/.test(u)).map(u => u.replace('/normal/', '/art_crop/'));
   return artes.length ? `<span class="arte-cmd" aria-hidden="true">${artes.map(u => `<i style="background-image:url('${u}')"></i>`).join('')}</span>` : '';
 }
@@ -3113,6 +3126,7 @@ async function carregarDeck(ji) {
   const candidatos = jog.itens.map(i => cache.cartas[idPorNome(i.nome)]).filter(c => c?.podeComandar);
   jog.comandantes = std ? [] : marcados.length ? marcados.slice(0, 2) : (candidatos.length === 1 ? [candidatos[0].id] : jog.comandantes.filter(id => candidatos.some(c => c.id === id)));
   if (deckPronto(jog) && !jog.naoEncontradas.length) ui.vagasAbertas.delete(jog.id); // tudo certo: o cartão volta ao resumo
+  if (!jog.itens.some(i => idPorNome(i.nome) === jog.capa)) delete jog.capa; // a carta da capa saiu do deck
   registrar(`${jog.nome} carregou um deck (${jog.itens.reduce((s, i) => s + i.qtd, 0)} cartas)`);
   salvar(); render();
 }
@@ -3542,6 +3556,10 @@ document.addEventListener('change', ev => {
   if (el.dataset?.tela === 'seguir') { ui.seguir = el.checked; salvarTela(); render(); return; }
   if (el.dataset?.tela === 'eu') { ui.eu = el.value === '' ? null : +el.value; ui.maoVista = null; if (ui.eu !== null) ui.foco = ui.eu; salvarTela(); render(); return; }
   if (el.id === 'iaMotor') { guardarCamposIA(); modalConfigIA('', el.value); return; }
+  if (campo === 'capa') {
+    const jog = J(+el.dataset.j); if (el.value) jog.capa = el.value; else delete jog.capa;
+    salvar(); render(); $(`#vaga${el.dataset.j} [data-campo="capa"]`)?.focus({ preventScroll: true }); return;
+  }
   if (campo === 'motorIA') { cfgIA.motorDe[+el.dataset.j] = el.value; salvarCfgIA(); render(); return; }
   if (campo === 'controle') {
     // Cada IA joga pela chave da API (nesta tela) ou pelo conector. Com duas IAs pelo conector,
