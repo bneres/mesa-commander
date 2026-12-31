@@ -38,7 +38,7 @@ No Caminho A, o dono do servidor não vê o seu endereço secreto, mas os dados 
 1. Abra o repositório: <https://github.com/bneres/mesa-commander>
 2. Clique em **`mesa-commander.html`** → no canto direito, o botão de download (**Download raw file**), ou clique em **Code → Download ZIP** e extraia.
 3. Salve o arquivo numa pasta que você ache fácil (por exemplo, `Documentos\Magic`).
-4. **Dê dois cliques** no arquivo: ele abre no navegador. Aparece a tela "Preparando a partida".
+4. **Dê dois cliques** no arquivo: ele abre no navegador. Aparece a tela "Monte a sua mesa".
 
 > Importante: abra o arquivo direto no navegador. Se você abrir a mesa **dentro** do claude.ai, ela não consegue buscar as cartas no Scryfall.
 
@@ -89,7 +89,7 @@ npx wrangler deploy
 
 ## Passo 3: Criar a sua partida e gerar a sua URL MCP
 
-1. Na mesa (`mesa-commander.html` aberto no navegador), na tela de preparação, role até o cartão **Partida online (opcional)**.
+1. Na mesa (`mesa-commander.html` aberto no navegador), na tela de preparação, role até o cartão **Partida online** e toque em **Abrir**.
 2. No campo **Servidor da partida**, cole o endereço do servidor (do Caminho A ou B).
 3. Clique em **Criar partida online**.
 4. A mesa gera sozinha um **segredo longo e aleatório** e mostra o **Endereço do conector**, assim:
@@ -114,7 +114,7 @@ npx wrangler deploy
 
 ## Passo 5: Preparar a partida na mesa
 
-1. Na mesa, no jogador do Claude, em **Quem controla**, escolha **Claude (IA…)**.
+1. Na mesa, no cartão do Claude, toque em **Escolher deck** e, em **Quem controla**, escolha **Claude (IA…)**.
 2. Em cada jogador, cole a **lista do deck** (do Moxfield, Archidekt, Arena… pode colar como vem, inclusive cartas com `//` e `(SET) número`) e clique em **Carregar deck**. As cartas e imagens vêm do Scryfall.
 3. Confira o comandante de cada um e clique em **Começar partida**.
 4. Olhe o topo da tela: deve aparecer **Online ✓**.

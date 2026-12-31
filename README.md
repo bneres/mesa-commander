@@ -29,7 +29,7 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
 
 **Combate e gatilhos no conector.** `resolver_combate` resolve o combate declarado (dano simultâneo com primeiro golpe e golpe duplo, atropelar, toque mortífero, vínculo com a vida, indestrutível, dano de comandante, mortes). A mesa também lê o texto das cartas em campo e **lembra** a IA dos gatilhos que podem ter disparado (terreno entrou → Landfall, atacou, morreu, dano de combate, início de etapa): campo `gatilhos` de cada resultado e `gatilhosNaMesa` em `ver_mesa`. Todo resultado traz `[pendente]` (o que falta, para a IA não parar no meio) e `[botões]` (os botões do chat para pôr no fim da resposta). Se a pessoa jogou algo a que a IA responderia, ela avisa no chat e usa `desfazer` (com `ate`) para voltar àquele ponto, inclusive passos da pessoa. No modo da chave da API o mesmo protocolo está no prompt, e a IA pede que a pessoa use o botão Desfazer.
 
-**Mesa de 3 ou 4.** Na preparação, as vagas vazias têm "Adicionar oponente": uma pessoa, uma IA pela chave ou uma IA pelo conector. Com 2 jogadores, a mesa é a de sempre; com 3 ou 4:
+**Mesa de 3 ou 4.** Na preparação, use **Adicionar jogador**: uma pessoa, uma IA pela chave ou uma IA pelo conector. Com 2 jogadores, a mesa é a de sempre; com 3 ou 4:
 
 - **Foco** (padrão): uma mesa grande e as outras em miniatura à direita (abas, no celular), sempre na ordem dos turnos. Clique numa miniatura para ver aquela mesa; a de quem está jogando tem borda dourada. "Seguir quem está jogando" troca o foco sozinho. **Grade**: as mesas todas juntas, 2x2.
 - **A sua mão fica fixa embaixo**, mesmo olhando a mesa de outro. Dá para arrastar uma carta dela até a sua miniatura.
@@ -66,7 +66,7 @@ Precisa de internet para buscar as cartas e imagens no Scryfall.
    - ChatGPT: https://platform.openai.com/api-keys
    - Outras (Grok, DeepSeek, Mistral, Llama…): qualquer serviço compatível com a API da OpenAI que aceite chamadas do navegador. O OpenRouter (https://openrouter.ai/keys) aceita e dá acesso a quase todas.
 2. Na mesa, toque em **IA** (no topo), escolha a IA em **Configurar a chave de**, cole a chave, escolha o modelo (o botão **Buscar modelos** lista os que a chave pode usar) e toque em **Salvar**.
-3. Na preparação, no jogador que a IA vai controlar, escolha **IA pela chave da API** em **Quem controla**, escolha a IA em **Qual IA** e cole o deck dela. Dá para fazer IA x IA de empresas diferentes (ex.: Claude x Gemini).
+3. Na preparação, no cartão do jogador que a IA vai controlar, toque em **Escolher deck** (ou **Editar jogador e deck**), escolha **IA pela chave da API** em **Quem controla**, escolha a IA em **Qual IA** e cole o deck dela. Dá para fazer IA x IA de empresas diferentes (ex.: Claude x Gemini).
 4. Toque em **Começar partida**. A IA decide se mantém a mão e, quando a vez for dela, joga o turno inteiro sozinha.
 
 Durante a partida, o **Chat da mesa** reúne as mensagens de todas as IAs, em ordem, com os controles de cada uma embaixo (no 1x1, fica entre as duas mesas):

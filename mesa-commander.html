@@ -41,26 +41,57 @@ header h1{font:700 22px/1 "Barlow Condensed",sans-serif;margin:0 12px 0 0;letter
 header .turno{font-family:"Barlow Condensed";font-size:18px;color:var(--ink2);margin-right:auto}
 header .turno b{color:var(--ouro);font-weight:600}
 
-/* Preparação */
-.prep{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;padding:16px max(2vw,10px)}
-.prep .cx{background:var(--mesa);border:1px solid var(--linha);border-radius:12px;padding:16px;display:grid;gap:10px}
+/* Página inicial: faixa com a arte dos comandantes, um cartão por jogador e a partida online */
+.em-prep .so-jogo,.em-prep #btDesfazer:disabled{display:none}
+.prep{display:grid;gap:18px;width:min(1180px,100%);margin:0 auto;padding:18px max(2vw,12px) 28px}
 .prep h2{margin:0;font:600 24px/1.1 "Barlow Condensed"}
-.prep label{display:flex;gap:8px;align-items:center}
-.prep textarea{min-height:220px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
-.prep .vaga h2{display:flex;align-items:center;gap:8px}
-.prep .vaga h2>span:first-child{margin-right:auto}
-.prep .vaga{align-content:start}
-.prep .vaga.vazia{background:none;border-style:dashed}
-.estado-vaga{font:600 14px/1 "Barlow Condensed";border:1px solid var(--linha);border-radius:99px;padding:5px 10px;color:var(--ink2)}
+.capa{position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--linha);border-radius:16px;min-height:300px;display:grid;align-content:space-between;gap:24px;padding:20px 24px 24px;background:radial-gradient(90% 130% at 85% 0,#2a5c4e,transparent 65%),var(--mesa)}
+.capa .arte-cmd{z-index:-2}
+.capa .arte-cmd::after{opacity:1;background:linear-gradient(180deg,#0c191599,#0c191566 35%,#0c1915f2)}
+.capa h2{font-size:clamp(38px,6vw,64px);font-weight:700;line-height:1;text-wrap:balance;overflow-wrap:anywhere}
+.capa p{margin:8px 0 0;font-size:16px;max-width:60ch}
+.capa-pe{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between}
+.capa-pe>div:first-child{flex:1 1 320px}
+.capa-bts{display:flex;flex-wrap:wrap;gap:8px}
+.capa-bts button{min-height:50px;padding:10px 20px;font-size:17px}
+.capa-bts button:not(.pri){background:#0c1915d9}
+button:disabled{opacity:.5;cursor:not-allowed}
+.formato{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.abas{display:flex;gap:4px;padding:4px;border-radius:99px;background:#0c1915d9;border:1px solid var(--linha)}
+.abas button{border-radius:99px;border-color:transparent;background:none;padding:6px 18px}
+.abas button[aria-pressed=true]{background:var(--ink);color:#0c1915;font-weight:600}
+.vagas{display:grid;gap:14px;align-items:start}
+.cx{background:var(--mesa);border:1px solid var(--linha);border-radius:14px;padding:16px;display:grid;gap:12px}
+.vaga{padding:0;overflow:hidden;gap:0}
+.vaga-topo{position:relative;isolation:isolate;display:flex;align-items:end;justify-content:space-between;gap:10px;min-height:132px;padding:14px 16px;background:linear-gradient(135deg,#235044,var(--mesa2))}
+.vaga-topo .arte-cmd{border-radius:0}
+.vaga-topo .arte-cmd::after{opacity:1;background:linear-gradient(180deg,#0c191526,#0c1915e6)}
+.vaga-topo h3{margin:0;font:600 28px/1.05 "Barlow Condensed";overflow-wrap:anywhere}
+.vaga-topo .quem{font-size:14px;color:var(--ink)}
+.vaga-corpo{display:grid;gap:12px;padding:14px 16px 16px}
+.vaga label{display:flex;gap:8px;align-items:center}
+.vaga label input:not([type=checkbox]),.vaga label select{flex:1}
+.vaga textarea{min-height:220px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+.editor{display:grid;gap:12px;border-top:1px solid var(--linha);padding-top:14px}
+.prep .acoes button{font-size:15px;min-height:42px}
+.estado-vaga{flex:none;font:600 14px/1 "Barlow Condensed";border:1px solid var(--linha);border-radius:99px;padding:6px 11px;color:var(--ink);background:#0c1915d9}
 .estado-vaga.ok{border-color:var(--ok);color:var(--ok)}
-.lista-deck summary{cursor:pointer;color:var(--ink2);font-size:14px;padding:4px 0}
-.lista-deck .acoes{margin-top:8px}
-@media(min-width:900px){.prep{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mais-vaga{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;border:1px dashed var(--linha);border-radius:14px;padding:12px 16px}
+.mais-vaga .acoes{flex:1 1 300px}
+#cartaoOnline>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;list-style:none}
+#cartaoOnline>summary::-webkit-details-marker{display:none}
+#cartaoOnline>summary::after{content:"Abrir";margin-left:auto;color:var(--ouro);font-size:14px}
+#cartaoOnline[open]>summary::after{content:"Fechar"}
+#cartaoOnline{scroll-margin-top:70px}
+.vaga{scroll-margin-top:70px}
+#cartaoOnline>div{display:grid;gap:10px}
+#cartaoOnline:not([open]){gap:0}
+.comecar-pe{display:none;min-height:52px;font-size:18px}
+@media(min-width:900px){.vagas{grid-template-columns:repeat(2,minmax(0,1fr))}.mais-vaga{grid-column:1/-1}}
+@media(max-width:600px){.em-prep #btOnline{display:none}.capa{padding:14px 16px 16px;min-height:270px}.capa-bts,.capa-bts button{flex:1 1 100%}.comecar-pe{display:block}.vaga-topo{min-height:112px}}
 .chk{display:grid;gap:4px;font-size:14px}
 .chk .bom{color:var(--ok)}.chk .mau{color:var(--perigo)}
-.prep .formato{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 .topo.so,.cel-campo .topo.so{grid-template-columns:minmax(0,1fr)}
-.rodape-prep{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 
 /* Mesa */
 .mesa-jogo{display:grid;gap:10px;padding:10px max(1.5vw,8px) 16px}
@@ -403,14 +434,14 @@ body.cel-jogo{overflow:hidden}
 <body>
 <header>
   <h1>Mesa Commander</h1>
-  <span class="turno" id="turno">Preparando a partida</span>
+  <span class="turno" id="turno"></span>
   <button data-a="desfazer" id="btDesfazer" class="min">Desfazer</button>
-  <button data-a="historico" class="min">Histórico</button>
+  <button data-a="historico" class="min so-jogo">Histórico</button>
   <button data-a="votacao" id="btVotacao" class="min" hidden>Votação</button>
   <button data-a="configIA" class="min">IA</button>
   <button data-a="online" id="btOnline" class="min" title="Partida online: o Claude joga pelo claude.ai">Online</button>
   <button data-a="arquivo" class="min">Salvar / carregar</button>
-  <button data-a="novaPartida" class="min">Nova partida</button>
+  <button data-a="novaPartida" class="min so-jogo">Nova partida</button>
 </header>
 <div id="avisoOnline" class="aviso-custo escondido" role="status" aria-live="polite"></div>
 <main id="app"><p class="sutil" style="padding:16px">Carregando a mesa…</p></main>
@@ -978,13 +1009,15 @@ function derrotado(jog) {
 // aqui, uma vez por ficha, e completa tipo, texto e imagem.
 // Preferências de tela que não fazem parte da partida
 const ui = { feedAberto: true, layout: 'foco', seguir: false, eu: null, maoAberta: true, // estes ficam guardados neste aparelho
-  foco: null, vezVista: null, maoEscolhida: null, maoVista: null, mais: new Set(), gaveta: null, falaVista: undefined };  // estes valem só enquanto a página está aberta
+  foco: null, vezVista: null, maoEscolhida: null, maoVista: null, mais: new Set(), gaveta: null, falaVista: undefined,
+  vagasAbertas: new Set(), onlineAberto: null };  // estes valem só enquanto a página está aberta
 const CHAVE_TELA = 'mesaCommander.tela.v1';
 try { const t = JSON.parse(localStorage.getItem(CHAVE_TELA) || '{}'); for (const k of ['layout', 'seguir', 'eu', 'maoAberta']) if (t[k] !== undefined) ui[k] = t[k]; } catch (_) {}
 function salvarTela() { try { localStorage.setItem(CHAVE_TELA, JSON.stringify({ layout: ui.layout, seguir: ui.seguir, eu: ui.eu, maoAberta: ui.maoAberta })); } catch (_) {} }
 let comprarPendente = null;
 document.addEventListener('toggle', e => {
   if (e.target.classList?.contains('feed-det')) ui.feedAberto = e.target.open;
+  if (e.target.id === 'cartaoOnline' && e.target.isConnected && e.target.open !== onlineAberto()) ui.onlineAberto = e.target.open;
   if (e.target.classList?.contains('mais')) ui.mais[e.target.open ? 'add' : 'delete'](+e.target.dataset.j);
 }, true);
 const fichasTentadas = new Set();
@@ -1027,10 +1060,11 @@ async function completarLealdade() {
 }
 function render() {
   document.body.classList.toggle('cel-jogo', celular());
+  document.body.classList.toggle('em-prep', estado.fase === 'preparacao');
   $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
   $('#btVotacao').hidden = estado.fase !== 'jogo';
   atualizarStatusOnline();
-  if (estado.fase === 'preparacao') { $('#turno').textContent = 'Preparando a partida'; renderPrep(); }
+  if (estado.fase === 'preparacao') { $('#turno').textContent = ''; renderPrep(); }
   else {
     $('#turno').innerHTML = `Turno <b>${estado.turno}</b> · vez de <b>${esc(J(estado.vez).nome)}</b>` +
       (estado.etapa ? ` · ${esc(nomeEtapa(estado.etapa))}` : '') +
@@ -1095,7 +1129,7 @@ function trocarFormato(novo) {
 }
 
 function resumoDeck(jog) {
-  if (!jog.itens.length) return '<span class="sutil">Cole a lista e toque em Carregar deck.</span>';
+  if (!jog.itens.length) return `<span class="sutil">${ui.vagasAbertas.has(jog.id) ? 'Cole a lista e toque em Carregar deck.' : 'Ainda sem deck.'}</span>`;
   const total = jog.itens.reduce((s, it) => s + it.qtd, 0);
   let ter = 0, cri = 0;
   jog.itens.forEach(it => { const c = cache.cartas[idPorNome(it.nome)]; if (!c) return;
@@ -1104,57 +1138,81 @@ function resumoDeck(jog) {
   const cmdNomes = jog.comandantes.map(id => cache.cartas[id]?.nome).filter(Boolean);
   return `
     ${std ? `<div class="${total >= 60 ? 'bom' : 'mau'}">${total} cartas${jog.reserva ? ` · reserva ${jog.reserva}` : ''}</div>${avisos.map(a => `<div class="mau">${esc(a)}</div>`).join('')}` : `<div class="${okQtd ? 'bom' : 'mau'}">${total} cartas${okQtd ? '' : ' (o Commander pede 100, com o comandante)'}</div>
-    <div class="${cmdNomes.length ? 'bom' : 'mau'}">${cmdNomes.length ? 'Comandante: ' + esc(cmdNomes.join(' + ')) : 'Escolha o comandante abaixo'}</div>`}
+    <div class="${cmdNomes.length ? 'bom' : 'mau'}">${cmdNomes.length ? 'Comandante: ' + esc(cmdNomes.join(' + ')) : 'Falta escolher o comandante'}</div>`}
     <div class="sutil">${ter} terrenos · ${cri} criaturas · ${total - ter - cri} outras</div>
     ${jog.naoEncontradas.length ? `<div class="mau">Não achei no Scryfall: ${esc(jog.naoEncontradas.join(', '))}. Confira a grafia (pode colar com o "//" das cartas de dois nomes) e carregue de novo.</div>` : ''}
     ${jog.tokensIgnorados?.length ? `<div class="sutil">Ignorei fichas/emblemas da lista: ${esc(jog.tokensIgnorados.join(', '))}. Eles aparecem na partida pelo botão "Criar ficha".</div>` : ''}`;
 }
 
 const deckPronto = jog => !!jog.itens.length && (standard() || !!jog.comandantes.length);
-function renderPrep() {
-  const html = estado.jogadores.map((jog, ji) => {
-    const lendarias = jog.itens.map(it => cache.cartas[idPorNome(it.nome)]).filter(c => c && c.podeComandar);
-    const opcoes = sel => `<option value="">${sel === 1 ? 'Sem parceiro' : 'Escolher…'}</option>` + lendarias.map(c =>
-      `<option value="${esc(c.id)}" ${jog.comandantes[sel] === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
-    const ok = deckPronto(jog);
-    return `<section class="cx vaga">
-      <h2><span>Jogador ${ji + 1}</span><span class="estado-vaga ${ok ? 'ok' : ''}">${ok ? 'Pronto' : 'Escolher deck'}</span>${estado.jogadores.length > 2 ? `<button class="min" data-a="removerVaga" data-j="${ji}" aria-label="Remover ${esc(jog.nome)} da mesa">Remover</button>` : ''}</h2>
-      <label>Nome <input data-campo="nome" data-j="${ji}" value="${esc(jog.nome)}" style="flex:1"></label>
-      <label>Quem controla <select data-campo="controle" data-j="${ji}" style="flex:1">
+// Quem joga em cada vaga, em poucas palavras, e o que ainda falta configurar para essa IA
+function quemJoga(ji) {
+  const jog = J(ji), via = viaDe(jog);
+  if (via === 'api') return MOTORES_IA.find(m => m[0] === motorDe(ji))[1] + ', pela chave';
+  return via === 'conector' ? 'IA pelo conector' : jog.maoOculta ? 'Pessoa, com mão oculta' : 'Pessoa';
+}
+function htmlFaltaIA(ji) {
+  const via = viaDe(J(ji));
+  if (via === 'api' && !chaveDe(motorDe(ji))) return '<div class="mau">Falta a chave desta IA.</div><div class="acoes"><button data-a="configIA">Configurar a chave</button></div>';
+  if (via === 'conector' && !sync.ativo) return '<div class="mau">Falta criar a partida online para esta IA entrar.</div><div class="acoes"><button data-a="online">Criar partida online</button></div>';
+  return '';
+}
+function htmlEditorVaga(jog, ji) {
+  const lendarias = jog.itens.map(it => cache.cartas[idPorNome(it.nome)]).filter(c => c && c.podeComandar);
+  const opcoes = sel => `<option value="">${sel === 1 ? 'Sem parceiro' : 'Escolher…'}</option>` + lendarias.map(c =>
+    `<option value="${esc(c.id)}" ${jog.comandantes[sel] === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
+  return `<div class="editor">
+      ${jog.itens.length && !standard() ? `<div class="form">
+        <label>Comandante <select data-campo="cmd0" data-j="${ji}">${opcoes(0)}</select></label>
+        <label>Parceiro <select data-campo="cmd1" data-j="${ji}">${opcoes(1)}</select></label></div>` : ''}
+      <textarea data-campo="lista" data-j="${ji}" aria-label="Lista do deck de ${esc(jog.nome)}" placeholder="${standard() ? 'Deck&#10;4 Llanowar Elves&#10;24 Forest&#10;…&#10;&#10;Sideboard&#10;2 Duress' : 'Commander&#10;1 Dina, Soul Steeper&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;10 Swamp&#10;…'}">${esc(jog.lista)}</textarea>
+      <div class="acoes"><button class="pri" data-a="carregar" data-j="${ji}">Carregar deck</button></div>
+      <label>Nome <input data-campo="nome" data-j="${ji}" value="${esc(jog.nome)}"></label>
+      <label>Quem controla <select data-campo="controle" data-j="${ji}">
         <option value="humano" ${jog.controle !== 'ia' ? 'selected' : ''}>Uma pessoa</option>
         <option value="api" ${viaDe(jog) === 'api' ? 'selected' : ''}>IA pela chave da API (joga nesta tela)</option>
         <option value="conector" ${viaDe(jog) === 'conector' ? 'selected' : ''}>IA pelo conector (claude.ai ou ChatGPT)</option></select></label>
-      ${viaDe(jog) === 'api' ? `<label>Qual IA <select data-campo="motorIA" data-j="${ji}" style="flex:1">${opcMotores(motorDe(ji))}</select></label>` : ''}
+      ${viaDe(jog) === 'api' ? `<label>Qual IA <select data-campo="motorIA" data-j="${ji}">${opcMotores(motorDe(ji))}</select></label>` : ''}
       ${jog.controle === 'ia'
         ? `<span class="sutil">A IA joga com este deck e esconde a mão dela. ${viaDe(jog) === 'api'
           ? (chaveDe(motorDe(ji)) ? 'Chave da API configurada.' : 'Configure a chave dessa IA no botão IA.')
           : `Crie a partida online (abaixo) e ligue o conector no claude.ai ou no ChatGPT.${porVaga().length > 1 ? ` Use o endereço da vaga ${ji + 1} (termina em /j${ji + 1}).` : ''}`}${iasNaMesa().length > 1 ? ' Com mais de uma IA, você media a partida e repassa as falas entre elas.' : ''}</span>`
         : `<label><input type="checkbox" data-campo="maoOculta" data-j="${ji}" ${jog.maoOculta ? 'checked' : ''}> Mão oculta (oponente que joga pela conversa)</label>`}
-      <details class="lista-deck" ${ok && !jog.naoEncontradas.length ? '' : 'open'}><summary>Lista do deck</summary><textarea data-campo="lista" data-j="${ji}" placeholder="${standard() ? 'Deck&#10;4 Llanowar Elves&#10;24 Forest&#10;…&#10;&#10;Sideboard&#10;2 Duress' : 'Commander&#10;1 Dina, Soul Steeper&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;10 Swamp&#10;…'}">${esc(jog.lista)}</textarea>
-      <div class="acoes"><button class="pri" data-a="carregar" data-j="${ji}">Carregar deck</button></div></details>
-      <div class="chk" id="chk${ji}">${resumoDeck(jog)}</div>
-      ${jog.itens.length && !standard() ? `<div class="form">
-        <label>Comandante <select data-campo="cmd0" data-j="${ji}">${opcoes(0)}</select></label>
-        <label>Parceiro <select data-campo="cmd1" data-j="${ji}">${opcoes(1)}</select></label></div>` : ''}
+      <div class="acoes">${estado.jogadores.length > 2 ? `<button data-a="removerVaga" data-j="${ji}" aria-label="Remover ${esc(jog.nome)} da mesa">Remover da mesa</button>` : ''}<button data-a="editarVaga" data-j="${ji}">Fechar edição</button></div>
+    </div>`;
+}
+// A partida online fica recolhida até ser útil: já ligada, ou com uma IA que entra pelo conector
+const onlineAberto = () => ui.onlineAberto ?? (sync.ativo || porVaga().length > 0);
+function renderPrep() {
+  const n = estado.jogadores.length, pronto = estado.jogadores.every(deckPronto);
+  const vagas = estado.jogadores.map((jog, ji) => {
+    const ok = deckPronto(jog), aberta = ui.vagasAbertas.has(jog.id);
+    return `<section class="cx vaga" id="vaga${ji}" aria-label="Jogador ${ji + 1}">
+      <div class="vaga-topo">${htmlArteComandante(jog)}<div><h3>${esc(jog.nome)}</h3><span class="quem">${esc(quemJoga(ji))}</span></div><span class="estado-vaga ${ok ? 'ok' : ''}">${ok ? 'Pronto' : jog.itens.length ? 'Falta o comandante' : 'Sem deck'}</span></div>
+      <div class="vaga-corpo"><div class="chk" id="chk${ji}">${resumoDeck(jog)}</div>${htmlFaltaIA(ji)}
+      ${aberta ? htmlEditorVaga(jog, ji) : `<div class="acoes"><button class="${ok ? '' : 'pri'}" data-a="editarVaga" data-j="${ji}" aria-expanded="false" aria-label="${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}: ${esc(jog.nome)}">${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}</button></div>`}</div>
     </section>`;
   }).join('');
-  const pronto = estado.jogadores.every(deckPronto);
-  const vagas = Array.from({ length: 4 - estado.jogadores.length }, (_, k) => `<section class="cx vaga vazia">
-      <h2><span>Vaga ${estado.jogadores.length + k + 1}</span><span class="estado-vaga">Vazia</span></h2>
-      <span class="sutil">Adicionar oponente (opcional):</span>
-      <div class="acoes"><button data-a="adicionarVaga" data-v="humano">Uma pessoa</button><button data-a="adicionarVaga" data-v="api">IA pela chave</button><button data-a="adicionarVaga" data-v="conector">IA pelo conector</button></div>
-    </section>`).join('');
-  const falta = estado.jogadores.filter(j => !deckPronto(j)).map(j => j.nome);
+  const maisVaga = n < 4 ? `<section class="mais-vaga" aria-label="Adicionar jogador"><span>Adicionar jogador <span class="sutil">(até 4)</span></span>
+      <div class="acoes"><button data-a="adicionarVaga" data-v="humano">Uma pessoa</button><button data-a="adicionarVaga" data-v="api">IA pela chave</button><button data-a="adicionarVaga" data-v="conector">IA pelo conector</button></div></section>` : '';
+  const semDeck = estado.jogadores.filter(j => !j.itens.length).map(j => j.nome), semCmd = estado.jogadores.filter(j => j.itens.length && !deckPronto(j)).map(j => j.nome);
+  const junta = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l.at(-1)}` : l[0];
+  const falta = [semDeck.length ? `Falta o deck de ${junta(semDeck)}.` : '', semCmd.length ? `Falta escolher o comandante de ${junta(semCmd)}.` : ''].filter(Boolean).join(' ');
   const nChave = iasNaMesa().filter(ehIAdaChave).length;
-  const btFormato = (v, nome) => { const on = (v === 'standard') === standard(); return `<button class="${on ? 'pri' : ''}" data-a="formato" data-v="${v}" aria-pressed="${on}">${nome}</button>`; };
-  const formato = `<section class="formato" aria-label="Formato da partida"><b>Formato</b>${btFormato('commander', 'Commander')}${btFormato('standard', 'Standard')}
-    <span class="sutil">${standard() ? '20 de vida, sem comandante. Deck de 60 cartas ou mais, até 4 cópias de cada.' : '40 de vida, com comandante. Deck de 100 cartas.'} Cada formato guarda as suas listas.</span></section>`;
-  $('#app').innerHTML = `<div class="prep">${formato}${html}${vagas}
-    <section class="cx" id="cartaoOnline" style="grid-column:1/-1"><h2>Partida online (opcional)</h2>${htmlOnline()}</section>
-    <div class="rodape-prep">
-      <button class="pri" data-a="comecar" ${pronto ? '' : 'disabled'}>Começar partida</button>
-      <span class="sutil">${falta.length ? `Falta o deck de ${esc(falta.join(', '))}. ` : ''}${nChave > 2 ? `Com ${nChave} IAs pela chave, cada rodada gasta bem mais tokens. ` : ''}As imagens vêm do Scryfall. Tudo fica salvo neste navegador e volta quando você abrir de novo.</span>
-    </div></div>`;
+  const btFormato = (v, nome) => `<button data-a="formato" data-v="${v}" aria-pressed="${(v === 'standard') === standard()}">${nome}</button>`;
+  $('#app').innerHTML = `<div class="prep">
+    <section class="capa" aria-label="Nova partida">${htmlArteComandante(...estado.jogadores)}
+      <div class="formato"><div class="abas" role="group" aria-label="Formato da partida">${btFormato('commander', 'Commander')}${btFormato('standard', 'Standard')}</div>
+        <span>${standard() ? '20 de vida, decks de 60 cartas ou mais' : '40 de vida, decks de 100 cartas'}</span></div>
+      <div class="capa-pe"><div><h2>${!pronto ? 'Monte a sua mesa' : n === 2 ? `${esc(J(0).nome)} contra ${esc(J(1).nome)}` : `Mesa de ${n} jogadores`}</h2>
+        <p>${pronto ? 'Tudo pronto para embaralhar.' : esc(falta)}${nChave > 2 ? ` Com ${nChave} IAs pela chave, cada rodada gasta bem mais tokens.` : ''}</p></div>
+        <div class="capa-bts"><button class="pri" data-a="comecar" ${pronto ? '' : 'disabled'}>Começar partida</button><button data-a="online" data-v="${sync.ativo ? '' : 'entrar'}">${sync.ativo ? 'Ver partida online' : 'Entrar em uma partida'}</button></div></div>
+    </section>
+    <div class="vagas">${vagas}${maisVaga}</div>
+    <details class="cx" id="cartaoOnline" ${onlineAberto() ? 'open' : ''}><summary><h2>Partida online</h2><span class="sutil">${sync.ativo ? 'Ligada' : 'Para jogar em vários aparelhos ou com IA pelo conector'}</span></summary><div>${htmlOnline()}</div></details>
+    ${pronto ? '<button class="pri comecar-pe" data-a="comecar">Começar partida</button>' : ''}
+    <span class="sutil">Cada formato guarda as suas listas. Tudo fica salvo neste navegador e volta quando você abrir de novo. As imagens vêm do Scryfall.</span>
+  </div>`;
 }
 
 // Desenha uma carta (com imagem do Scryfall ou um cartão de texto, no caso de fichas)
@@ -1200,8 +1258,8 @@ function htmlPilha(ji, zona, rotulo) {
 
 // A arte sai do endereço da própria imagem da carta (normal → art_crop), então vale também para partidas já começadas.
 // Só aceita o endereço de imagens do Scryfall: o estado da mesa online vem de fora e entra num estilo.
-function htmlArteComandante(jog) {
-  const artes = jog.comandantes.map(id => cache.cartas[id]?.img || '')
+function htmlArteComandante(...jogs) {
+  const artes = jogs.flatMap(j => j.comandantes).map(id => cache.cartas[id]?.img || '')
     .filter(u => /^https:\/\/cards\.scryfall\.io\/normal\/[\w\/.-]+(\?\d+)?$/.test(u)).map(u => u.replace('/normal/', '/art_crop/'));
   return artes.length ? `<span class="arte-cmd" aria-hidden="true">${artes.map(u => `<i style="background-image:url('${u}')"></i>`).join('')}</span>` : '';
 }
@@ -3054,6 +3112,7 @@ async function carregarDeck(ji) {
   const marcados = jog.itens.filter(i => i.cmd).map(i => idPorNome(i.nome)).filter(Boolean);
   const candidatos = jog.itens.map(i => cache.cartas[idPorNome(i.nome)]).filter(c => c?.podeComandar);
   jog.comandantes = std ? [] : marcados.length ? marcados.slice(0, 2) : (candidatos.length === 1 ? [candidatos[0].id] : jog.comandantes.filter(id => candidatos.some(c => c.id === id)));
+  if (deckPronto(jog) && !jog.naoEncontradas.length) ui.vagasAbertas.delete(jog.id); // tudo certo: o cartão volta ao resumo
   registrar(`${jog.nome} carregou um deck (${jog.itens.reduce((s, i) => s + i.qtd, 0)} cartas)`);
   salvar(); render();
 }
@@ -3063,6 +3122,13 @@ const acoes = {
   formato: d => {
     if (estado.fase !== 'preparacao') return;
     agir(() => trocarFormato(d.v));
+  },
+  editarVaga: d => {
+    const ji = +d.j, id = J(ji)?.id; if (!id) return;
+    const abrir = !ui.vagasAbertas.has(id); ui.vagasAbertas[abrir ? 'add' : 'delete'](id); render();
+    const v = $('#vaga' + ji);
+    if (abrir) { if (!J(ji).itens.length) v.querySelector('textarea').focus({ preventScroll: true }); else v.querySelector('select,textarea').focus({ preventScroll: true }); v.querySelector('.chk').scrollIntoView({ block: 'nearest' }); }
+    else { v.querySelector('[data-a="editarVaga"]').focus({ preventScroll: true }); v.scrollIntoView({ block: 'nearest' }); }
   },
   adicionarVaga: d => {
     if (estado.jogadores.length >= 4) return;
@@ -3425,7 +3491,12 @@ const acoes = {
     agir(() => { estado.etapa = prox[0]; if (prox[0] !== 'combate') limparCombate(); }, `Etapa: ${prox[1]}`);
   },
   // Partida online
-  online: () => { if (estado.fase === 'preparacao') $('#cartaoOnline')?.scrollIntoView({ block: 'center' }); else modalOnline(); },
+  online: d => {
+    if (estado.fase !== 'preparacao') return modalOnline();
+    ui.onlineAberto = true; const c = $('#cartaoOnline'); if (!c) return;
+    c.open = true; c.scrollIntoView({ block: 'start' });
+    if (d?.v === 'entrar') $('#srvEntrar')?.focus({ preventScroll: true });
+  },
   criarOnline, entrarOnline, confirmarEntrar,
   copiarConector: d => {
     const t = $('#endConector' + (d?.k || '')); if (!t) return; t.select();
