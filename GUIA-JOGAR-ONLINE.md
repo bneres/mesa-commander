@@ -137,6 +137,19 @@ npx wrangler deploy
 
 No outro aparelho, abra a mesa, vá em **Partida online** e cole a **URL MCP** no campo **Entrar na partida**. A mesma partida aparece lá.
 
+## Jogar com outra pessoa a distância (com ou sem IAs)
+
+1. Na preparação, deixe uma vaga para cada um, com **Uma pessoa** em **Quem controla**. Para as IAs, adicione as outras vagas.
+2. No cartão da outra pessoa, toque em **Convidar**, escreva o nome dela e mande o link em particular. Se a partida online ainda não existir, ela é criada nessa hora.
+3. A pessoa abre o link e já entra na vaga dela, no aparelho dela. O seu cartão mostra a que horas ela entrou.
+4. Cada um carrega o próprio deck. Quem convidou toca em **Começar partida**.
+
+- **Cada um com a sua IA:** cada pessoa adiciona a própria IA no próprio aparelho (**Adicionar jogador → IA pela chave**) e configura a própria chave ali. A chave não vai para o aparelho do outro. A IA joga no aparelho de quem a adicionou: deixe a página aberta.
+- Para trocar o aparelho de uma IA, use **Passar para o meu aparelho** no aparelho que vai assumir.
+- As falas de uma IA pela chave aparecem só no aparelho onde ela joga. As jogadas aparecem para todos.
+- O link evita que a pessoa entre na vaga errada, mas não é uma trava: quem tem o link pode ver e mexer na partida inteira. Se vazar, use **Apagar do servidor** e crie outra partida.
+- "Entrou às…" diz quando a pessoa abriu o convite, não se ela continua conectada.
+
 ---
 
 ## Se algo der errado

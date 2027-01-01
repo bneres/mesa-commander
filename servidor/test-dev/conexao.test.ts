@@ -37,16 +37,16 @@ function mesa() {
     if (init.method === 'PUT') { servidor.revisao++; const r = servidor.revisao; servidor.aoGravar(); return { ok: true, status: 200, json: async () => ({ ok: true, revisao: r }) }; }
     servidor.buscas++;
     const r = servidor.revisao;
-    return { ok: true, status: 200, json: async () => ({ revisao: r, ...(r === ctx.cfg().revisao ? { igual: true } : { estado: { fase: 'jogo', vez: 0 } }) }) };
+    return { ok: true, status: 200, json: async () => ({ revisao: r, ...(r === ctx.cfg().revisao ? { igual: true } : { estado: { fase: 'jogo', vez: 0, jogadores: [] } }) }) };
   };
   vm.createContext(ctx);
   vm.runInContext(`
     let cfgSrv = { url: 'https://srv', segredo: 'x', revisao: 5, sujo: false };
-    let estado = { fase: 'jogo', vez: 0 }; const cache = { cartas: {} }; const ia = {};
+    let estado = { fase: 'jogo', vez: 0, jogadores: [] }; const cache = { cartas: {} }; const ia = {};
     ${linhaSync}
     const urlApi = c => 'https://srv/api/x/' + c;
     const definirStatus = s => { sync.status = s; }, salvarCfgSrv = () => {}, mostrarAviso = () => {}, agendarEnvio = () => {};
-    const idsEmUso = () => [], cartasDoEstado = () => [], faltamCartas = () => false, mesaGrande = () => false, J = () => null, seguirParaProximaIA = () => {};
+    const idsEmUso = () => [], cartasDoEstado = () => [], cartasQueFaltam = async () => null, guardarBase = () => {}, juntarPreparacao = () => null, entrouAs = () => '', idPorNome = () => null, mesaGrande = () => false, J = () => null, seguirParaProximaIA = () => {};
     const aplicarRemoto = (e, r) => { estado = e; cfgSrv.revisao = r; };
     ${codigo}
     this.cfg = () => cfgSrv; this.api = { sync, iniciarCanais, enviar, esperaReconexao };

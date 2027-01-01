@@ -190,3 +190,36 @@ describe('fichas durante a partida', () => {
     expect(f.pt).toBe('3/3'); expect(f.img).toBeUndefined();
   });
 });
+
+describe('convite por vaga e preparacao a dois', () => {
+  const PADRAO = 'https://padrao.exemplo';
+  const abrir = (estado: any, sync: any = {}) => {
+    const ctx: any = { URL, URLSearchParams, estado, sync, ui: {}, SERVIDOR_PADRAO: PADRAO, SEGREDO_OK: /^[A-Za-z0-9_-]{32,128}$/ };
+    vm.createContext(ctx);
+    vm.runInContext(trecho('function normalizarUrl', '// Segredo da partida') + trecho('function guardarBase', '// Cartas que a partida usa') + trecho('function lerConvite', '// Este aparelho entrou') + '\nthis.api = { guardarBase, juntarPreparacao, lerConvite };', ctx);
+    return ctx.api;
+  };
+  const mesa = (a: any = {}, b: any = {}) => ({ fase: 'preparacao', jogadores: [{ id: 'a', nome: 'A', itens: [], ...a }, { id: 'b', nome: 'B', itens: [], ...b }] });
+  const seg = 'x'.repeat(43);
+
+  it('le o link: partida, vaga e servidor; recusa segredo curto e servidor sem https', () => {
+    const { lerConvite } = abrir(mesa());
+    expect(lerConvite(`#convite=${seg}&vaga=b`)).toEqual({ segredo: seg, vaga: 'b', url: PADRAO });
+    expect(lerConvite(`#convite=${seg}&vaga=b&servidor=https%3A%2F%2Foutro.dev%2Fx`).url).toBe('https://outro.dev');
+    expect(lerConvite(`#convite=${seg}&vaga=b&servidor=http%3A%2F%2Foutro.dev`).url).toBe('');
+    expect(lerConvite('#convite=curto&vaga=b').segredo).toBe('');
+    expect(lerConvite('#outra')).toBeNull();
+  });
+  it('cada um mexeu na sua vaga: ficam as duas mudancas, inclusive campo apagado', () => {
+    const api = abrir(mesa({ itens: ['meu'] }), {});
+    api.guardarBase(mesa({ capa: 'c' }));
+    const { junto, mudou } = api.juntarPreparacao(mesa({ capa: 'c' }, { itens: ['dele'], entrou: 'agora' }));
+    expect(mudou).toBe(true);
+    expect(JSON.parse(JSON.stringify(junto.jogadores))).toEqual([{ id: 'a', nome: 'A', itens: ['meu'] }, { id: 'b', nome: 'B', itens: ['dele'], entrou: 'agora' }]);
+  });
+  it('partida ja comecou ou vagas mudaram: nao junta', () => {
+    const api = abrir(mesa()); api.guardarBase(mesa());
+    expect(api.juntarPreparacao({ ...mesa(), fase: 'jogo' })).toBeNull();
+    expect(api.juntarPreparacao({ ...mesa(), jogadores: mesa().jogadores.slice(1) })).toBeNull();
+  });
+});

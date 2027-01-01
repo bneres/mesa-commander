@@ -1008,12 +1008,25 @@ function derrotado(jog) {
 // Fichas sem imagem (criadas pelo servidor sem achar o Scryfall, ou antes desta versão): a mesa busca
 // aqui, uma vez por ficha, e completa tipo, texto e imagem.
 // Preferências de tela que não fazem parte da partida
-const ui = { feedAberto: true, layout: 'foco', seguir: false, eu: null, maoAberta: true, // estes ficam guardados neste aparelho
+const ui = { feedAberto: true, layout: 'foco', seguir: false, eu: null, euId: null, convidado: null, maoAberta: true, // estes ficam guardados neste aparelho
   foco: null, vezVista: null, maoEscolhida: null, maoVista: null, mais: new Set(), gaveta: null, falaVista: undefined,
   vagasAbertas: new Set(), onlineAberto: null };  // estes valem só enquanto a página está aberta
 const CHAVE_TELA = 'mesaCommander.tela.v1';
-try { const t = JSON.parse(localStorage.getItem(CHAVE_TELA) || '{}'); for (const k of ['layout', 'seguir', 'eu', 'maoAberta']) if (t[k] !== undefined) ui[k] = t[k]; } catch (_) {}
-function salvarTela() { try { localStorage.setItem(CHAVE_TELA, JSON.stringify({ layout: ui.layout, seguir: ui.seguir, eu: ui.eu, maoAberta: ui.maoAberta })); } catch (_) {} }
+try { const t = JSON.parse(localStorage.getItem(CHAVE_TELA) || '{}'); for (const k of ['layout', 'seguir', 'eu', 'euId', 'convidado', 'maoAberta']) if (t[k] !== undefined) ui[k] = t[k]; } catch (_) {}
+function salvarTela() { try { localStorage.setItem(CHAVE_TELA, JSON.stringify({ layout: ui.layout, seguir: ui.seguir, eu: ui.eu, euId: ui.euId, convidado: ui.convidado, maoAberta: ui.maoAberta })); } catch (_) {} }
+// Quem joga neste aparelho: vale o id da vaga, porque a posição muda quando alguém sai da mesa na preparação
+function definirEu(ji) {
+  ui.eu = ji; ui.euId = ji === null ? null : J(ji).id; ui.maoVista = null;
+  if (ji !== null) ui.foco = ji;
+  salvarTela();
+}
+function acertarEu() {
+  if (!ui.euId) return;
+  const i = estado.jogadores.findIndex(j => j.id === ui.euId);
+  if (i === ui.eu) return;
+  if (i >= 0) ui.eu = i; else { ui.eu = null; ui.euId = null; }
+  salvarTela();
+}
 let comprarPendente = null;
 document.addEventListener('toggle', e => {
   if (e.target.classList?.contains('feed-det')) ui.feedAberto = e.target.open;
@@ -1059,6 +1072,7 @@ async function completarLealdade() {
   if (mudou) salvar();
 }
 function render() {
+  acertarEu();
   document.body.classList.toggle('cel-jogo', celular());
   document.body.classList.toggle('em-prep', estado.fase === 'preparacao');
   $('#btDesfazer').disabled = !pilhaDesfazer.length || iaAgindo();
@@ -1148,11 +1162,15 @@ const deckPronto = jog => !!jog.itens.length && (standard() || !!jog.comandantes
 // Quem joga em cada vaga, em poucas palavras, e o que ainda falta configurar para essa IA
 function quemJoga(ji) {
   const jog = J(ji), via = viaDe(jog);
+  if (via && !rodaAqui(ji)) return `IA, ${ondeJoga(ji)}`;
   if (via === 'api') return MOTORES_IA.find(m => m[0] === motorDe(ji))[1] + ', pela chave';
+  if (!via && ui.eu === ji) return 'Você, neste aparelho';
+  if (!via && entrouAs(jog)) return `Pessoa, entrou às ${entrouAs(jog)}`;
   return via === 'conector' ? 'IA pelo conector' : jog.maoOculta ? 'Pessoa, com mão oculta' : 'Pessoa';
 }
 function htmlFaltaIA(ji) {
   const via = viaDe(J(ji));
+  if (via && !rodaAqui(ji)) return deckPronto(J(ji)) ? `<div class="acoes"><button data-a="assumirIA" data-j="${ji}">Passar esta IA para o meu aparelho</button></div>` : '';
   if (via === 'api' && !chaveDe(motorDe(ji))) return '<div class="mau">Falta a chave desta IA.</div><div class="acoes"><button data-a="configIA">Configurar a chave</button></div>';
   if (via === 'conector' && !sync.ativo) return '<div class="mau">Falta criar a partida online para esta IA entrar.</div><div class="acoes"><button data-a="online">Criar partida online</button></div>';
   return '';
@@ -1202,7 +1220,7 @@ function renderPrep() {
     return `<section class="cx vaga" id="vaga${ji}" aria-label="Jogador ${ji + 1}">
       <div class="vaga-topo">${htmlArteComandante(jog)}<div><h3>${esc(jog.nome)}</h3><span class="quem">${esc(quemJoga(ji))}</span></div><span class="estado-vaga ${ok ? 'ok' : ''}">${ok ? 'Pronto' : jog.itens.length ? 'Falta o comandante' : 'Sem deck'}</span></div>
       <div class="vaga-corpo"><div class="chk" id="chk${ji}">${resumoDeck(jog)}</div>${htmlEscolhaCapa(jog, ji)}${htmlFaltaIA(ji)}
-      ${aberta ? htmlEditorVaga(jog, ji) : `<div class="acoes"><button class="${ok ? '' : 'pri'}" data-a="editarVaga" data-j="${ji}" aria-expanded="false" aria-label="${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}: ${esc(jog.nome)}">${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}</button></div>`}</div>
+      ${aberta ? htmlEditorVaga(jog, ji) : `<div class="acoes"><button class="${ok ? '' : 'pri'}" data-a="editarVaga" data-j="${ji}" aria-expanded="false" aria-label="${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}: ${esc(jog.nome)}">${ok ? 'Editar jogador e deck' : jog.itens.length ? 'Escolher comandante' : 'Escolher deck'}</button>${podeConvidar(ji) ? `<button data-a="convidar" data-j="${ji}" aria-label="Convidar ${esc(jog.nome)}">${entrouAs(jog) ? 'Convidar de novo' : 'Convidar'}</button>` : ''}</div>`}</div>
     </section>`;
   }).join('');
   const maisVaga = n < 4 ? `<section class="mais-vaga" aria-label="Adicionar jogador"><span>Adicionar jogador <span class="sutil">(até 4)</span></span>
@@ -1218,11 +1236,11 @@ function renderPrep() {
         <span>${standard() ? '20 de vida, decks de 60 cartas ou mais' : '40 de vida, decks de 100 cartas'}</span></div>
       <div class="capa-pe"><div><h2>${!pronto ? 'Monte a sua mesa' : n === 2 ? `${esc(J(0).nome)} contra ${esc(J(1).nome)}` : `Mesa de ${n} jogadores`}</h2>
         <p>${pronto ? 'Tudo pronto para embaralhar.' : esc(falta)}${nChave > 2 ? ` Com ${nChave} IAs pela chave, cada rodada gasta bem mais tokens.` : ''}</p></div>
-        <div class="capa-bts"><button class="pri" data-a="comecar" ${pronto ? '' : 'disabled'}>Começar partida</button><button data-a="online" data-v="${sync.ativo ? '' : 'entrar'}">${sync.ativo ? 'Ver partida online' : 'Entrar em uma partida'}</button></div></div>
+        <div class="capa-bts">${convidado() ? '<button disabled>Quem convidou começa a partida</button>' : `<button class="pri" data-a="comecar" ${pronto ? '' : 'disabled'}>Começar partida</button>`}<button data-a="online" data-v="${sync.ativo ? '' : 'entrar'}">${sync.ativo ? 'Ver partida online' : 'Entrar em uma partida'}</button></div></div>
     </section>
     <div class="vagas">${vagas}${maisVaga}</div>
     <details class="cx" id="cartaoOnline" ${onlineAberto() ? 'open' : ''}><summary><h2>Partida online</h2><span class="sutil">${sync.ativo ? 'Ligada' : 'Para jogar em vários aparelhos ou com IA pelo conector'}</span></summary><div>${htmlOnline()}</div></details>
-    ${pronto ? '<button class="pri comecar-pe" data-a="comecar">Começar partida</button>' : ''}
+    ${pronto && !convidado() ? '<button class="pri comecar-pe" data-a="comecar">Começar partida</button>' : ''}
     <span class="sutil">Cada formato guarda as suas listas. Tudo fica salvo neste navegador e volta quando você abrir de novo. As imagens vêm do Scryfall.</span>
   </div>`;
 }
@@ -1478,7 +1496,7 @@ function avisarVotoConector() {
 const votosPedidos = new Set();
 function pedirVotoIA(ji, forcar = false) {
   const v = estado.votacao;
-  if (!v || votacaoTerminou(v) || !quemPodeVotar(v).includes(ji) || !ehIAdaChave(ji) || !chaveDe(motorDe(ji)) || ia.rodando) return false;
+  if (!v || votacaoTerminou(v) || !quemPodeVotar(v).includes(ji) || !ehIAdaChave(ji) || !rodaAqui(ji) || !chaveDe(motorDe(ji)) || ia.rodando) return false;
   const k = `${v.id}|${v.votos.length}|${ji}`;
   if (votosPedidos.has(k) && !forcar) return false;
   votosPedidos.add(k);
@@ -1491,7 +1509,7 @@ function pedirVotosIA() {
   if (!v || estado.fase !== 'jogo' || ia.rodando) return;
   if (!votacaoTerminou(v)) { quemPodeVotar(v).some(i => pedirVotoIA(i)); return; }
   const k = `${v.id}|fim`;
-  if (votosPedidos.has(k) || !ehIAdaChave(v.de) || !chaveDe(motorDe(v.de))) return;
+  if (votosPedidos.has(k) || !ehIAdaChave(v.de) || !rodaAqui(v.de) || !chaveDe(motorDe(v.de))) return;
   votosPedidos.add(k);
   setTimeout(() => rodarIA(v.de, { texto: `A votação ${v.titulo} terminou: ${textoResultado(v)}${v.secreta ? `. Votos: ${textoVotos(v)}` : ''}. Aplique agora o efeito da carta conforme o resultado.` }), 400);
 }
@@ -1626,7 +1644,7 @@ function htmlMaoCelular(ji) {
 function htmlPasso() {
   const j = J(estado.vez), nome = esc(j.nome);
   if (ia.rodando) return `<button class="passo" data-a="gaveta" data-g="chat">${esc(J(ia.ji)?.nome || 'IA')} ${ia.pergunta ? 'espera você' : 'pensando…'}</button>`;
-  if (ehIAdaChave(estado.vez) && chaveDe(motorDe(estado.vez))) return `<button class="passo pri" data-a="jogarIA" data-j="${estado.vez}">${nome} joga</button>`;
+  if (rodaAqui(estado.vez) && ehIAdaChave(estado.vez) && chaveDe(motorDe(estado.vez))) return `<button class="passo pri" data-a="jogarIA" data-j="${estado.vez}">${nome} joga</button>`;
   if (j.controle === 'ia') return `<button class="passo" data-a="gaveta" data-g="chat">Vez de ${nome}</button>`;
   const prox = ETAPAS[ETAPAS.findIndex(e => e[0] === estado.etapa) + 1];
   return prox ? `<button class="passo pri" data-a="fase"${estado.prioridade ? ' disabled' : ''}>Ir para: ${esc(prox[1])}</button>` : `<button class="passo pri" data-a="passar"${estado.prioridade ? ' disabled' : ''}>Passar a vez</button>`;
@@ -2617,6 +2635,7 @@ function mensagemDeErro(st, msg) {
 // Laço da IA: manda a mesa, aplica as ações pedidas e devolve o resultado, até ela chamar "encerrar"
 async function rodarIA(ji, pedido = null) {
   if (ia.rodando || ji < 0 || J(ji)?.controle !== 'ia' || estado.fase !== 'jogo') return;
+  if (!rodaAqui(ji)) return; // essa joga no aparelho de quem a trouxe
   if (J(ji).via === 'conector') return; // essa joga pelo claude.ai / ChatGPT, não por aqui
   const motor = motorDe(ji);
   if (!chaveDe(motor)) { modalConfigIA(`Cole a chave da API de ${NOME_IA[motor] === 'uma IA' ? 'serviço compatível' : NOME_IA[motor]} para ${J(ji).nome} jogar.`); return; }
@@ -2663,7 +2682,7 @@ async function rodarIA(ji, pedido = null) {
 // "começa a jogar sozinha" estiver ligada); a do conector precisa de um "Sua vez" no chat dela.
 function seguirParaProximaIA(deJi) {
   const v = estado.vez;
-  if (estado.fase !== 'jogo' || v === deJi || J(v)?.controle !== 'ia') return;
+  if (estado.fase !== 'jogo' || v === deJi || J(v)?.controle !== 'ia' || !rodaAqui(v)) return;
   if (ehIAdaChave(v)) { if (cfgIA.autoTurno && chaveDe(motorDe(v))) setTimeout(() => rodarIA(v), 600); }
   else mostrarAviso(`A vez é de ${J(v).nome}, que joga pelo conector: diga “Sua vez” na conversa dela${porVaga().length > 1 ? ` (o conector da vaga ${v + 1})` : ''}.`);
 }
@@ -2714,6 +2733,7 @@ function htmlControleConector(con, sozinha) {
 function htmlControleIA(ji) {
   const jog = J(ji), minha = ia.rodando && ia.ji === ji;
   let corpo;
+  if (!rodaAqui(ji)) return `<div class="ctl-ia"><p class="sutil">${esc(jog.nome)} joga ${esc(ondeJoga(ji))}.</p><div class="acoes"><button data-a="assumirIA" data-j="${ji}">Passar para o meu aparelho</button></div></div>`;
   if (!chaveDe(motorDe(ji))) corpo = `<p class="sutil">Para ${esc(jog.nome)} jogar sozinha, cole a sua chave da API (${esc(MOTORES_IA.find(m => m[0] === motorDe(ji))[1])}).</p>
     <div class="acoes"><button class="pri" data-a="configIA">Configurar a IA</button></div>`;
   else if (minha && ia.pergunta) corpo = `<div class="pergunta"><b>${esc(jog.nome)} pergunta:</b> ${esc(ia.pergunta.texto)}</div>
@@ -2843,15 +2863,52 @@ function erroOnline(texto) {
 
 // Troca a partida local pela do servidor. O estado anterior vai para o "Desfazer",
 // então a jogada do Claude também pode ser desfeita.
+const semEntradas = e => JSON.stringify({ ...e, jogadores: e.jogadores.map(({ entrou, ...j }) => j) });
 function aplicarRemoto(novo, revisao, cartas) {
-  pilhaDesfazer.push(JSON.stringify(estado)); if (pilhaDesfazer.length > 40) pilhaDesfazer.shift();
+  const antes = estado;
+  // alguém só entrou pelo convite: não é jogada, então não ocupa um passo do "Desfazer"
+  if (semEntradas(antes) !== semEntradas(novo)) { pilhaDesfazer.push(JSON.stringify(antes)); if (pilhaDesfazer.length > 40) pilhaDesfazer.shift(); }
   if (cartas) for (const [id, c] of Object.entries(cartas)) {
     cache.cartas[id] = c; cache.nomes[norm(c.nome)] = id;
     if (c.nome.includes(' // ')) cache.nomes[norm(c.nome.split(' // ')[0])] ??= id;
     sync.enviadas.add(id);
   }
+  // nome que a lista usa e a carta não tem (nome de sabor, por exemplo): vale o id achado no aparelho que carregou o deck
+  for (const j of novo.jogadores) for (const it of j.itens || []) if (it.id && cache.cartas[it.id] && !idPorNome(it.nome)) cache.nomes[norm(it.nome)] = it.id;
   estado = novo; cfgSrv.revisao = revisao; cfgSrv.sujo = false;
-  gravarLocal(); render();
+  guardarBase(novo);
+  const volta = campoEmUso();
+  gravarLocal(); render(); volta();
+  avisarEntradas(antes); marcarEntrada();
+}
+// Redesenhar a preparação por causa de outro aparelho não pode tirar o cursor de quem está digitando
+function campoEmUso() {
+  const el = document.activeElement, campo = el?.dataset?.campo, id = campo && el.closest('#app') && J(+el.dataset.j)?.id;
+  if (!id) return () => {};
+  const { selectionStart: a, selectionEnd: b, scrollTop } = el;
+  return () => {
+    const novo = $(`#app [data-campo="${campo}"][data-j="${estado.jogadores.findIndex(j => j.id === id)}"]`); if (!novo) return;
+    novo.focus({ preventScroll: true }); novo.scrollTop = scrollTop;
+    try { novo.setSelectionRange(a, b); } catch (_) { /* seletor não tem cursor */ }
+  };
+}
+// Na preparação cada um mexe na sua vaga ao mesmo tempo. A base é o que o servidor tinha na última vez:
+// o que mudou aqui desde então é colocado por cima do que o outro aparelho gravou.
+function guardarBase(e) { sync.base = JSON.stringify({ formato: e.formato, jogadores: e.jogadores }); }
+function juntarPreparacao(novo) {
+  if (!sync.base || estado.fase !== 'preparacao' || novo.fase !== 'preparacao') return null;
+  const base = JSON.parse(sync.base), ids = e => e.jogadores.map(j => j.id).join();
+  // trocar o formato ou as vagas mexe na mesa inteira: aí vale a versão do servidor, com aviso
+  if (base.formato !== estado.formato || base.formato !== novo.formato || ids(base) !== ids(estado) || ids(base) !== ids(novo)) return null;
+  const junto = JSON.parse(JSON.stringify(novo)); let mudou = false;
+  junto.jogadores.forEach((j, i) => {
+    const meu = estado.jogadores[i], era = base.jogadores[i];
+    for (const k of new Set([...Object.keys(meu), ...Object.keys(era)])) {
+      if (JSON.stringify(meu[k]) === JSON.stringify(era[k])) continue;
+      mudou = true; if (meu[k] === undefined) delete j[k]; else j[k] = meu[k];
+    }
+  });
+  return { junto, mudou };
 }
 // Cartas que a partida usa (zonas, pilha, comandantes e listas dos decks) e o servidor ainda não recebeu.
 // O cache inteiro do navegador (todos os decks já carregados) não vai: só o que esta partida precisa.
@@ -2874,7 +2931,14 @@ function cacheEmUso() {
   for (const [n, id] of Object.entries(cache.nomes)) if (ids.has(id)) nomes[n] = id;
   return { cartas: Object.fromEntries([...ids].map(id => [id, cache.cartas[id]])), nomes };
 }
-const faltamCartas = e => e.jogadores.some(j => Object.values(j.zonas).some(z => z.some(x => x.carta && !cache.cartas[x.carta])));
+const faltamCartas = e => e.jogadores.some(j => Object.values(j.zonas).some(z => z.some(x => x.carta && !cache.cartas[x.carta]))
+  || j.comandantes.some(id => !cache.cartas[id]) || (j.itens || []).some(it => it.id && (!cache.cartas[it.id] || !idPorNome(it.nome))));
+// Outro aparelho carregou decks que este ainda não conhece: busca as cartas dele no servidor
+async function cartasQueFaltam(e) {
+  if (!faltamCartas(e)) return null;
+  const r = await pedir('estado?cache=1'), d = await r.json();
+  return r.ok ? d.cartas : null;
+}
 
 function agendarEnvio() {
   if (!sync.ativo) return;
@@ -2892,18 +2956,24 @@ async function enviar() {
   const limpar = sync.limparCartas;
   for (const id of (limpar ? idsEmUso() : cartasDoEstado())) novas[id] = cache.cartas[id];
   let ok = false;
+  // cada linha do deck leva o id da carta, para o outro aparelho não depender do nome
+  for (const j of estado.jogadores) for (const it of j.itens || []) { const id = it.id ? null : idPorNome(it.nome); if (id) it.id = id; }
+  const enviado = { formato: estado.formato, jogadores: JSON.parse(JSON.stringify(estado.jogadores)) };
   try {
     const r = await pedir('estado', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ base: cfgSrv.revisao, estado, cartas: novas, autor: 'mesa', ...(limpar ? { substituirCartas: true } : {}) }) });
     const d = await r.json().catch(() => ({}));
     if (r.ok) {
-      cfgSrv.revisao = d.revisao; ok = true;
+      cfgSrv.revisao = d.revisao; ok = true; guardarBase(enviado);
       if (limpar) { sync.limparCartas = false; sync.enviadas = new Set(); }
       Object.keys(novas).forEach(id => sync.enviadas.add(id));
       definirStatus('conectado');
     } else if (r.status === 409 && d.estado) {
-      aplicarRemoto(d.estado, d.revisao, null);
-      mostrarAviso('O Claude (ou outro aparelho) jogou ao mesmo tempo. A mesa foi atualizada com a jogada dele; refaça a sua ação se precisar. “Desfazer” volta ao que você tinha.');
+      const cartas = await cartasQueFaltam(d.estado), j = juntarPreparacao(d.estado);
+      aplicarRemoto(j ? j.junto : d.estado, d.revisao, cartas);
+      guardarBase(d.estado);
+      if (j) cfgSrv.sujo ||= j.mudou; // os dois mexeram na preparação: manda a versão com as duas partes
+      else mostrarAviso('O Claude (ou outro aparelho) jogou ao mesmo tempo. A mesa foi atualizada com a jogada dele; refaça a sua ação se precisar. “Desfazer” volta ao que você tinha.');
       definirStatus('conectado');
     } else if (r.status === 409) { // o servidor não tem mais a partida (apagada): recria
       cfgSrv.revisao = 0; cfgSrv.sujo = true;
@@ -2931,16 +3001,18 @@ async function puxar() {
     const d = await r.json();
     if (!r.ok) throw new Error();
     if (d.igual) { if (sync.status !== 'conectado') definirStatus('conectado'); return; }
-    let cartas = null;
-    if (faltamCartas(d.estado)) { // outro aparelho carregou decks que este ainda não conhece
-      const r2 = await pedir('estado?cache=1'); const d2 = await r2.json();
-      if (r2.ok) cartas = d2.cartas;
-    }
+    const cartas = await cartasQueFaltam(d.estado);
+    if (!sync.ativo || cfgSrv.sujo) return; // mexeram aqui enquanto as cartas chegavam: o envio resolve
     const vezAntes = estado.vez, faseAntes = estado.fase, prioAntes = mesaGrande() && estado.prioridade;
     aplicarRemoto(d.estado, d.revisao, cartas);
     definirStatus('conectado');
-    // IA x IA: a IA do conector passou a vez; se caiu numa IA da chave, ela começa sozinha
-    if (faseAntes === 'jogo' && estado.vez !== vezAntes && (prioAntes || J(vezAntes)?.controle === 'ia') && !ia.rodando) seguirParaProximaIA(vezAntes);
+    // A IA do conector ou uma pessoa convidada passou a vez; se caiu numa IA da chave, ela começa sozinha
+    if (faseAntes === 'jogo' && estado.vez !== vezAntes && (prioAntes || J(vezAntes)?.controle === 'ia' || convidado() || entrouAs(J(vezAntes))) && !ia.rodando) seguirParaProximaIA(vezAntes);
+    // quem convidou começou a partida e a primeira a jogar é a IA deste aparelho
+    else if (faseAntes === 'preparacao' && estado.fase === 'jogo') {
+      ia.feed = []; ia.viuMao.clear();
+      if (convidado() && ehIAdaChave(estado.vez) && rodaAqui(estado.vez) && chaveDe(motorDe(estado.vez))) rodarIA(estado.vez, { tipo: 'inicio' });
+    }
   } catch (_) {
     definirStatus('offline');
     // com a conexão de pé o aviso não se repete, então tenta de novo; sem ela, quem retoma é a reconexão
@@ -3012,7 +3084,7 @@ document.addEventListener('visibilitychange', () => {
 
 function desligarOnline() {
   pararCanais(); clearTimeout(sync.tEnvio); clearTimeout(sync.tRetry);
-  sync.ativo = false; sync.enviadas = new Set();
+  sync.ativo = false; sync.enviadas = new Set(); sync.base = null;
   cfgSrv.segredo = ''; cfgSrv.revisao = 0; cfgSrv.sujo = false;
   salvarCfgSrv(); definirStatus('desligado');
 }
@@ -3024,10 +3096,12 @@ async function criarOnline() {
   try { if (!(await fetch(url + '/saude', { signal: AbortSignal.timeout(10000) })).ok) throw 0; }
   catch (_) { definirStatus('desligado'); return erroOnline('Não consegui falar com o servidor nesse endereço. Confira o endereço e a internet.'); }
   cfgSrv = { url, segredo: novoSegredo(), revisao: 0, sujo: true };
-  sync.ativo = true; sync.enviadas = new Set(); salvarCfgSrv();
+  estado.jogadores.forEach(j => { delete j.entrou; delete j.dono; }); // partida nova: ninguém entrou ainda
+  sync.ativo = true; sync.enviadas = new Set(); sync.base = null; salvarCfgSrv();
   if (!(await enviar())) { desligarOnline(); return erroOnline('O servidor respondeu, mas não aceitou a partida. Veja se o endereço é do Worker da Mesa Commander.'); }
   iniciarCanais(); render();
   if (estado.fase !== 'preparacao') modalOnline();
+  return true;
 }
 
 let entrando = null;
@@ -3054,12 +3128,137 @@ async function entrarOnline() {
 function confirmarEntrar() {
   if (!entrando) return;
   const { url, segredo, d } = entrando; entrando = null;
+  ligarNaPartida(url, segredo, d); fecharModal();
+  if (estado.fase !== 'preparacao') modalOnline();
+}
+function ligarNaPartida(url, segredo, d) {
+  clearTimeout(sync.tEnvio); clearTimeout(sync.tRetry);
   cfgSrv = { url, segredo, revisao: d.revisao, sujo: false };
   sync.ativo = true; sync.enviadas = new Set(Object.keys(d.cartas || {}));
   aplicarRemoto(d.estado, d.revisao, d.cartas);
-  iniciarCanais(); definirStatus('conectado'); fecharModal();
-  if (estado.fase !== 'preparacao') modalOnline();
+  pilhaDesfazer = []; // "Desfazer" não pode trazer a partida antiga deste aparelho para a mesa de todos
+  iniciarCanais(); definirStatus('conectado'); render();
 }
+
+// ---- Convite por vaga: o link já diz a partida e quem a pessoa é ----
+// Os dados vão depois do #, que o navegador não envia ao site. Quem tem o link alcança a partida inteira:
+// o convite evita engano de vaga, não é uma trava.
+const PAGINA_PUBLICA = 'https://bneres.github.io/mesa-commander/mesa-commander.html';
+function linkConvite(ji) {
+  const pagina = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : PAGINA_PUBLICA;
+  const p = new URLSearchParams({ convite: cfgSrv.segredo, vaga: J(ji).id });
+  if (cfgSrv.url !== SERVIDOR_PADRAO) p.set('servidor', cfgSrv.url);
+  return `${pagina}#${p}`;
+}
+function lerConvite(hash) {
+  const p = new URLSearchParams(String(hash || '').replace(/^#/, '')), segredo = p.get('convite'), vaga = p.get('vaga');
+  if (!segredo) return null;
+  const url = p.has('servidor') ? normalizarUrl(p.get('servidor')) : SERVIDOR_PADRAO;
+  return { segredo: SEGREDO_OK.test(segredo) ? segredo : '', vaga: vaga || '', url };
+}
+// Este aparelho entrou por convite nesta partida? (em outra partida, deixa de valer sozinho)
+const convidado = () => sync.ativo && !!ui.convidado && ui.convidado === cfgSrv.segredo;
+function entrouAs(jog) {
+  const d = new Date(sync.ativo && jog?.entrou || NaN);
+  return isNaN(d) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+const podeConvidar = ji => J(ji).controle !== 'ia' && ui.eu !== ji && !convidado() && (estado.fase === 'preparacao' || !J(ji).maoOculta);
+// Cada IA é de um aparelho: o de quem a trouxe. jog.dono é o id da pessoa convidada; sem ele, é de quem convidou.
+// Assim cada um usa a própria chave, e a mesma IA não joga duas vezes ao mesmo tempo.
+const donoDaIA = ji => estado.jogadores.find(j => j.id === J(ji)?.dono && j.controle !== 'ia');
+function rodaAqui(ji) {
+  if (!sync.ativo) return true;
+  const dono = donoDaIA(ji);
+  return dono ? dono.id === ui.euId : !convidado();
+}
+function trazerIA(jog) { if (convidado() && ui.euId) jog.dono = ui.euId; else delete jog.dono; }
+const ondeJoga = ji => `no aparelho de ${donoDaIA(ji)?.nome || 'quem convidou'}`;
+// O convidado avisa os outros aparelhos que chegou
+function marcarEntrada(deNovo = false) {
+  if (!convidado() || ui.eu === null || (J(ui.eu).entrou && !deNovo)) return;
+  J(ui.eu).entrou = new Date().toISOString(); salvar();
+}
+function avisarEntradas(antes) {
+  if (convidado()) return;
+  const novos = estado.jogadores.map((_, i) => i).filter(i => {
+    const era = antes.jogadores.find(j => j.id === J(i).id);
+    return era && J(i).entrou && J(i).entrou !== era.entrou && i !== ui.eu;
+  });
+  if (!novos.length) return;
+  let texto = novos.map(i => `${J(i).nome} entrou na mesa.`).join(' ');
+  // sobrou uma pessoa só sem convite aceito: é quem está neste aparelho, que passa a mostrar só a mão dela
+  const livres = pessoas().filter(i => !J(i).entrou);
+  if (ui.eu === null && livres.length === 1) { definirEu(livres[0]); render(); texto += ` Este aparelho agora mostra só a mão de ${J(livres[0]).nome}.`; }
+  mostrarAviso(texto);
+  const el = $('#conviteEstado'), i = el ? estado.jogadores.findIndex(j => j.id === el.dataset.id) : -1;
+  if (i >= 0 && entrouAs(J(i))) el.textContent = `✓ ${J(i).nome} entrou às ${entrouAs(J(i))}.`;
+}
+async function convidar(ji) {
+  const id = J(ji).id;
+  if (!sync.ativo) {
+    abrirModal('<h3><span>Criando a partida online…</span></h3>');
+    if (!(await criarOnline())) return abrirModal(`<h3><span>Não consegui criar a partida online</span>${btFechar}</h3><p>Confira a internet e o endereço do servidor em “Partida online” e tente de novo.</p>`);
+    ji = estado.jogadores.findIndex(j => j.id === id); if (ji < 0) return fecharModal();
+  }
+  // quem entra pelo convite tem a mão de verdade na mesa, no aparelho dele
+  if (J(ji).maoOculta && estado.fase === 'preparacao') { J(ji).maoOculta = false; salvar(); render(); }
+  const jog = J(ji), hora = entrouAs(jog);
+  abrirModal(`<h3><span>Convidar para a mesa</span>${btFechar}</h3>
+    <label>Nome de quem vai entrar <input data-campo="nome" data-j="${ji}" value="${esc(jog.nome)}" autocomplete="off"></label>
+    <label>Link do convite <input id="linkConvite" readonly value="${esc(linkConvite(ji))}" style="width:100%"></label>
+    <div class="acoes"><button class="pri" data-a="copiarConvite">Copiar link</button>${navigator.share ? `<button data-a="enviarConvite" data-j="${ji}">Enviar…</button>` : ''}</div>
+    <p id="conviteEstado" data-id="${esc(jog.id)}" role="status">${hora ? `✓ ${esc(jog.nome)} entrou às ${hora}.` : 'Esperando a pessoa abrir o link.'}</p>
+    <p class="aviso-custo">Mande em particular e só para quem vai jogar nesta vaga. Quem tiver o link pode ver e mexer na partida inteira.</p>
+    <p class="erro-convite mau" id="erroConvite"></p>`);
+}
+// Quem recebeu o link
+let convite = null; // { url, segredo, vaga, d }
+function limparHash() { try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {} }
+function falhaConvite(texto, tentar) {
+  abrirModal(`<h3><span>Não deu para entrar</span>${btFechar}</h3><p>${esc(texto)}</p>${tentar ? '<div class="acoes"><button class="pri" data-a="abrirConvite">Tentar de novo</button></div>' : ''}`);
+  if (!tentar) limparHash();
+}
+async function abrirConvite() {
+  const c = lerConvite(location.hash); if (!c) return;
+  if (!c.segredo || !c.url || !c.vaga) return falhaConvite('O link do convite está incompleto. Peça para enviarem de novo.');
+  const mesma = sync.ativo && cfgSrv.segredo === c.segredo;
+  if (mesma && ui.euId === c.vaga) return limparHash(); // já é a vaga deste aparelho
+  abrirModal('<h3><span>Entrando na mesa…</span></h3>');
+  let r, d;
+  try {
+    r = await fetch(`${c.url}/api/${c.segredo}/estado?cache=1`, { signal: AbortSignal.timeout(15000) });
+    d = await r.json();
+  } catch (_) { return falhaConvite('Não consegui falar com o servidor. Confira a internet.', true); }
+  if (r.status === 404) return falhaConvite('Esta partida não existe mais. Peça um convite novo.');
+  if (!r.ok || !Array.isArray(d.estado?.jogadores)) return falhaConvite('O servidor não respondeu como esperado. Tente daqui a pouco.', true);
+  const jog = d.estado.jogadores.find(j => j.id === c.vaga);
+  if (!jog || jog.controle === 'ia') return falhaConvite('Esta vaga não existe mais na mesa. Peça um convite novo.');
+  convite = { ...c, d };
+  const avisos = [];
+  if (mesma) avisos.push(ui.eu !== null ? `Este aparelho já joga nesta mesa como ${J(ui.eu).nome}.` : 'Este aparelho já está nesta mesa. Se foi você quem convidou, mande o link para a outra pessoa em vez de abrir aqui.');
+  else if (estado.fase === 'jogo' || estado.jogadores.some(j => j.itens.length)) avisos.push('A partida e os decks que estão neste aparelho serão substituídos pelos da mesa.');
+  if (jog.entrou) avisos.push(`Alguém já entrou como ${jog.nome} em um aparelho.`);
+  if (c.url !== SERVIDOR_PADRAO) avisos.push(`O convite usa o servidor ${new URL(c.url).host}.`);
+  if (!avisos.length) return aceitarConvite();
+  abrirModal(`<h3><span>Entrar como ${esc(jog.nome)}?</span></h3>${avisos.map(a => `<p>${esc(a)}</p>`).join('')}
+    <div class="acoes"><button data-a="recusarConvite">Cancelar</button><button class="pri" data-a="aceitarConvite">Entrar como ${esc(jog.nome)}</button></div>`);
+}
+async function aceitarConvite() {
+  if (!convite) return;
+  const { url, segredo, vaga, d } = convite; convite = null;
+  pararIA(); pararCanais(); clearTimeout(sync.tEnvio);
+  for (let n = 0; sync.enviando && n < 160; n++) await new Promise(ok => setTimeout(ok, 100)); // termina o envio da partida anterior
+  ui.convidado = segredo; ui.eu = null; ui.euId = null;
+  ligarNaPartida(url, segredo, d);
+  const ji = estado.jogadores.findIndex(j => j.id === vaga);
+  if (ji < 0) { ui.convidado = null; salvarTela(); return falhaConvite('Esta vaga não existe mais na mesa. Peça um convite novo.'); }
+  definirEu(ji);
+  if (estado.fase === 'preparacao' && !deckPronto(J(ji))) ui.vagasAbertas.add(vaga); // já abre onde se cola o deck
+  limparHash(); fecharModal(); marcarEntrada(true); render();
+  if (estado.fase === 'preparacao') $('#vaga' + ji)?.scrollIntoView({ block: 'start' });
+  mostrarAviso(`Você entrou como ${J(ji).nome}.${estado.fase !== 'preparacao' ? '' : deckPronto(J(ji)) ? ' Espere quem convidou começar a partida.' : ' Cole a lista do seu deck e toque em Carregar deck.'}`);
+}
+window.addEventListener('hashchange', abrirConvite); // link aberto com a mesa já aberta nesta aba
 
 // Texto da área "Partida online" (usada na preparação e na janela do cabeçalho)
 function htmlOnline() {
@@ -3075,6 +3274,7 @@ function htmlOnline() {
     <p class="mau" id="erroOnline"></p>`;
   return `
     <div class="online-ok"><b>Partida online ativa</b> · <span id="statusOnline">${esc(TEXTOS_STATUS[sync.status] || '')}</span></div>
+    ${estado.fase === 'jogo' && pessoas().some(podeConvidar) ? `<div class="grupo"><span class="t">Convidar uma pessoa para a vaga dela</span><div class="acoes">${pessoas().filter(podeConvidar).map(i => `<button data-a="convidar" data-j="${i}">${esc(J(i).nome)}${entrouAs(J(i)) ? ` (entrou às ${entrouAs(J(i))})` : ''}</button>`).join('')}</div></div>` : ''}
     ${htmlEnderecosConector()}
     <ol class="sutil">
       <li>No claude.ai, abra Configurações → Conectores → Adicionar conector personalizado (no ChatGPT, o conector fica em Configurações → Conectores).</li>
@@ -3100,7 +3300,7 @@ function modalOnline() { abrirModal(`<h3><span>Partida online</span>${btFechar}<
 
 /* ---------- 9. Eventos ---------- */
 async function carregarDeck(ji) {
-  const jog = J(ji);
+  let jog = J(ji);
   const chk = $('#chk' + ji);
   const std = standard();
   jog.itens = lerLista(jog.lista, { standard: std });
@@ -3121,6 +3321,13 @@ async function carregarDeck(ji) {
     return;
   }
   if (std) await conferirStandard(jog);
+  // outro aparelho pode ter atualizado a mesa enquanto o Scryfall respondia: o deck vai para a vaga atual
+  const atual = estado.jogadores.find(j => j.id === jog.id);
+  if (!atual || estado.fase !== 'preparacao' || standard() !== std) return;
+  if (atual !== jog) {
+    for (const k of ['lista', 'itens', 'naoEncontradas', 'tokensIgnorados', 'reserva']) if (jog[k] === undefined) delete atual[k]; else atual[k] = jog[k];
+    jog = atual;
+  }
   // Comandante (o Standard não tem): o marcado na lista; se não houver, a única lendária que pode comandar
   const marcados = jog.itens.filter(i => i.cmd).map(i => idPorNome(i.nome)).filter(Boolean);
   const candidatos = jog.itens.map(i => cache.cartas[idPorNome(i.nome)]).filter(c => c?.podeComandar);
@@ -3149,7 +3356,7 @@ const acoes = {
     agir(() => {
       estado.jogadores.forEach(j => { if (j.controle === 'ia' && !j.via) j.via = viaDe(j); });
       const n = estado.jogadores.length + 1, jog = novoJogador(`${d.v === 'humano' ? 'Jogador' : 'IA'} ${n}`, false);
-      if (d.v !== 'humano') { jog.controle = 'ia'; jog.via = d.v; }
+      if (d.v !== 'humano') { jog.controle = 'ia'; jog.via = d.v; trazerIA(jog); }
       estado.jogadores.push(jog); delete cfgIA.motorDe[n - 1]; salvarCfgIA();
     });
   },
@@ -3184,13 +3391,15 @@ const acoes = {
   carregar: d => carregarDeck(+d.j),
   comecar: () => {
     agir(comecarPartida);
-    const daChave = iasNaMesa().filter(ji => ehIAdaChave(ji) && chaveDe(motorDe(ji)));
-    daChave.forEach(i => { estado.decisaoMao[i] = 'ficou'; }); // a IA por API decide a mão ao começar
+    const daChave = iasNaMesa().filter(ji => ehIAdaChave(ji) && rodaAqui(ji) && chaveDe(motorDe(ji)));
+    // a IA por API decide a mão ao começar; a de outro aparelho, na primeira jogada dela
+    iasNaMesa().filter(ji => daChave.includes(ji) || (ehIAdaChave(ji) && !rodaAqui(ji))).forEach(i => { estado.decisaoMao[i] = 'ficou'; });
     ia.feed = []; ia.viuMao.clear();
     Object.assign(ui, { foco: null, vezVista: null, maoEscolhida: null, maoVista: null, gaveta: null });
     render();
     // Com a IA na mesa, ela decide a mão inicial (e joga, se for a primeira)
-    if (daChave.length) rodarIA(daChave.includes(estado.vez) ? estado.vez : daChave[0], { tipo: 'inicio' });
+    // (se quem começa é uma IA de outro aparelho, as daqui esperam a vez, para as duas não mexerem na mesa juntas)
+    if (daChave.length && !(ehIAdaChave(estado.vez) && !rodaAqui(estado.vez))) rodarIA(daChave.includes(estado.vez) ? estado.vez : daChave[0], { tipo: 'inicio' });
   },
   ver: d => modalCarta(+d.j, d.u),
   pilha: d => modalPilha(+d.j, d.z),
@@ -3413,7 +3622,9 @@ const acoes = {
     const [para, ...fila] = p.fila;
     agir(() => { estado.prioridade = { de: p.de, para, ...(fila.length ? { fila } : {}) }; }, `${J(p.para).nome} não responde no fim do turno`);
   },
-  desfazer: () => { if (!pilhaDesfazer.length || iaAgindo()) return; estado = JSON.parse(pilhaDesfazer.pop()); salvar(); fecharModal(); render(); },
+  desfazer: () => { if (!pilhaDesfazer.length || iaAgindo()) return; const agora = estado; estado = JSON.parse(pilhaDesfazer.pop());
+    for (const j of estado.jogadores) { const e = agora.jogadores.find(x => x.id === j.id)?.entrou; if (e) j.entrou = e; else delete j.entrou; } // entrar na mesa não se desfaz
+    salvar(); fecharModal(); render(); },
   historico: modalHistorico,
   votacao: modalVotacao,
   votOpcoesJog: () => { $('#votOpcoes').value = estado.jogadores.filter((_, i) => vivo(i)).map(j => j.nome).join('\n'); },
@@ -3512,6 +3723,15 @@ const acoes = {
     if (d?.v === 'entrar') $('#srvEntrar')?.focus({ preventScroll: true });
   },
   criarOnline, entrarOnline, confirmarEntrar,
+  assumirIA: d => { const jog = J(+d.j); if (jog?.controle !== 'ia') return; jog.via ||= viaDe(jog); trazerIA(jog); salvar(); render(); },
+  convidar: d => convidar(+d.j), abrirConvite, aceitarConvite,
+  recusarConvite: () => { convite = null; limparHash(); fecharModal(); },
+  copiarConvite: () => {
+    const c = $('#linkConvite'), diz = t => { const e = $('#erroConvite'); if (e) { e.classList.toggle('mau', !t.startsWith('Link')); e.textContent = t; } }; if (!c) return; c.select();
+    if (!navigator.clipboard?.writeText) return diz('Selecionei o link: copie com Ctrl+C.');
+    navigator.clipboard.writeText(c.value).then(() => diz('Link copiado.')).catch(() => diz('Selecionei o link: copie com Ctrl+C.'));
+  },
+  enviarConvite: d => navigator.share({ title: 'Mesa Commander', text: `${J(+d.j).nome}, entre na mesa de Magic:`, url: $('#linkConvite').value }).catch(() => {}),
   copiarConector: d => {
     const t = $('#endConector' + (d?.k || '')); if (!t) return; t.select();
     navigator.clipboard?.writeText(t.value).then(() => erroOnline('Endereço copiado.')).catch(() => erroOnline('Selecionei o endereço: copie com Ctrl+C.'));
@@ -3554,20 +3774,21 @@ document.addEventListener('change', ev => {
     return;
   }
   if (el.dataset?.tela === 'seguir') { ui.seguir = el.checked; salvarTela(); render(); return; }
-  if (el.dataset?.tela === 'eu') { ui.eu = el.value === '' ? null : +el.value; ui.maoVista = null; if (ui.eu !== null) ui.foco = ui.eu; salvarTela(); render(); return; }
+  if (el.dataset?.tela === 'eu') { definirEu(el.value === '' ? null : +el.value); render(); return; }
   if (el.id === 'iaMotor') { guardarCamposIA(); modalConfigIA('', el.value); return; }
   if (campo === 'capa') {
     const jog = J(+el.dataset.j); if (el.value) jog.capa = el.value; else delete jog.capa;
     salvar(); render(); $(`#vaga${el.dataset.j} [data-campo="capa"]`)?.focus({ preventScroll: true }); return;
   }
+  if (campo === 'nome' && el.closest('#modal')) { render(); return; } // nome trocado na janela do convite
   if (campo === 'motorIA') { cfgIA.motorDe[+el.dataset.j] = el.value; salvarCfgIA(); render(); return; }
   if (campo === 'controle') {
     // Cada IA joga pela chave da API (nesta tela) ou pelo conector. Com duas IAs pelo conector,
     // cada uma usa o endereço da sua vaga (…/j1, …/j2). A IA tem mão de verdade, escondida na tela.
     const ji = +el.dataset.j, v = el.value;
     estado.jogadores.forEach(j => { if (j.controle === 'ia' && !j.via) j.via = viaDe(j); }); // partidas antigas: fixa o caminho
-    if (v === 'humano') { J(ji).controle = 'humano'; delete J(ji).via; }
-    else { J(ji).controle = 'ia'; J(ji).via = v; J(ji).maoOculta = false; }
+    if (v === 'humano') { J(ji).controle = 'humano'; delete J(ji).via; delete J(ji).dono; }
+    else { J(ji).controle = 'ia'; J(ji).via = v; J(ji).maoOculta = false; trazerIA(J(ji)); }
     salvar(); render(); return;
   }
   if (!campo?.startsWith('cmd')) return;
@@ -3739,6 +3960,7 @@ if (cfgSrv.url && SEGREDO_OK.test(cfgSrv.segredo)) {
   iniciarCanais();
   if (cfgSrv.sujo) enviar(); else puxar();
 }
+abrirConvite();
 }
 </script>
 </body>
